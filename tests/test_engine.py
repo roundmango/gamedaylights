@@ -63,7 +63,7 @@ class TestGameLoop(unittest.TestCase):
         # TD refined from the play-by-play: wallclock -6.5 + after_play 6 + delay 1 = 0.5, already due
         self.assertAlmostEqual(at["td"], 2.5, delta=0.4)
         # scoreboard was 2.5 - (-6.5 + 6) = 3 s late -> feed_lag EMA from 0 = 1.5
-        self.assertEqual(state.feed_lag("nfl"), 1.5)
+        self.assertAlmostEqual(state.feed_lag("nfl"), 1.5, delta=0.25)   # polls are 0.2 s apart
         # their FG (no play posted): 4.0 - 1.5 lag + 1 delay = 3.5 -> due at once
         self.assertAlmostEqual(at["opp_fg"], 4.0, delta=0.4)
         self.assertAlmostEqual(at["win"], 5.5 + 1.0 + 5, delta=0.6)
