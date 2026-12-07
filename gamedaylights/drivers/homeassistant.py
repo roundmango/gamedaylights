@@ -148,12 +148,12 @@ class HomeAssistant(SceneDriver):
             log(f"{self.name}: saved {len(self.saved)} light(s)")
         self.active = True
 
-    def team(self, palette):
+    def team(self, palette, transition=0.5):
         self.home = palette
         if not self.active:
             return
         b, a = palette["hue"]
-        self.on(self.team_ids, b, transition=0.5, split=a)
+        self.on(self.team_ids, b, transition=transition, split=a)
 
     def release(self):
         self.gen += 1
@@ -206,7 +206,7 @@ class HomeAssistant(SceneDriver):
                 k += 1
                 time.sleep(1.2)
         if live() and self.home:
-            self.team(self.home)
+            self.team(self.home, transition=1.5)   # blend back, don't jump
 
     def _flash(self, times, palette):
         """'Flash on scores' lights that are on: a quick flash in team colours, then straight back."""

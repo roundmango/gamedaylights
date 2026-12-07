@@ -101,12 +101,12 @@ class Hue(SceneDriver):
             log(f"{self.name}: saved {len(saved)} light(s)")
         self.active = True
 
-    def team(self, palette):
+    def team(self, palette, duration=400):
         self.home = palette
         if not self.active:
             return
         b, a = palette["hue"]
-        self.put(self.team_ids, lambda i, n: dict(self.look(i, n, [b, a, b, a, b], 400),
+        self.put(self.team_ids, lambda i, n: dict(self.look(i, n, [b, a, b, a, b], duration),
                                                   on={"on": True}, dimming={"brightness": 100}))
 
     def release(self):
@@ -167,7 +167,7 @@ class Hue(SceneDriver):
             while time.time() < end and live():
                 time.sleep(0.5)
         if live() and self.home:
-            self.team(self.home)
+            self.team(self.home, duration=1500)   # blend back, don't jump
 
     def _flash(self, times, palette):
         """'Flash on scores' lights that are on: a quick flash in team colours, then straight back."""

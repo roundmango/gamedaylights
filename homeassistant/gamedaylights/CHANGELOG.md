@@ -2,6 +2,13 @@
 
 Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
 
+## 0.4.2: Smooth fades
+
+- Lights **fade back** after an effect, a style preview or a device test, instead of jumping straight
+  back to team colours or the theme. Theme shuffle and the theme demo fade from one style to the next.
+- Starting a game while a theme is on no longer flashes the tree back to its own mode for a moment.
+- Hue and Home Assistant lights blend back to team colours more slowly after an effect.
+
 ## 0.4.1: WNBA, more soccer, pause when you're away, settings page
 
 - **More soccer:** Eredivisie, Primeira Liga, Scottish Premiership, Belgian Pro League, Süper Lig,

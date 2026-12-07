@@ -152,5 +152,28 @@ class TestTeamSettings(unittest.TestCase):
         self.assertIsNone(e.pick([{"id": "x", "state": "in", "rank": 0, "start": 0}], time.time(), None))
 
 
+class TestFade(unittest.TestCase):
+    def test_effect_end_blends_into_what_comes_next(self):
+        d = Path(tempfile.mkdtemp())
+        cfg, state = Config(d / "config.json"), State(d / "state.json")
+        cfg.update(devices=[{"id": "p", "type": "preview", "leds": 10}])
+        e = eng.Engine(cfg, state)
+        e.load_devices()
+        dev = e.pixels[0]
+        dev.take_over()
+        white, red = [(255, 255, 255, 0)] * 10, [(255, 0, 0, 0)] * 10
+        e.last_frame["p"] = white
+        e.fade_out()
+        e.shows["p"].solid = lambda s, length: red
+        e.draw("solid", 0)
+        self.assertGreater(int(dev.last[2:4], 16), 200)            # starts at what was showing
+        e.fade["t0"] -= eng.FADE / 2
+        e.draw("solid", 0)
+        self.assertTrue(60 < int(dev.last[2:4], 16) < 200)          # halfway
+        e.fade["t0"] -= eng.FADE
+        e.draw("solid", 0)
+        self.assertEqual(int(dev.last[2:4], 16), 0)                 # then just the new picture
+
+
 if __name__ == "__main__":
     unittest.main()

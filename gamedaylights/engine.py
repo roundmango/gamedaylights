@@ -21,6 +21,7 @@ from .leagues import LEAGUES, league_of
 from .util import log
 
 FPS = 20
+FADE = 1.5   # seconds to blend from an effect (or one theme) into whatever is shown next
 POLL_LIVE, POLL_IDLE = 3, 10   # scoreboard poll interval (s) during play / otherwise
 
 
@@ -36,6 +37,8 @@ class Engine:
         self.theme = {"on": False, "cur": None, "since": 0, "t0": 0}
         self.next_start_retry = 0
         self.last_keepalive = 0
+        self.last_frame = {}   # device id -> the frame it shows now
+        self.fade = None       # {"t0", "from": {device id: frame}}: blending out of what was showing
 
     # ---------- devices ----------
     def load_devices(self):
@@ -93,13 +96,27 @@ class Engine:
         for s in self.shows.values():
             s.use(pal)
 
+    def fade_out(self):
+        """The next frames blend in from what's showing now, over FADE seconds (no jump after an effect)."""
+        self.fade = {"t0": time.time(), "from": dict(self.last_frame)}
+
     def draw(self, fn, s, length=0):
+        now = time.time()
+        fade = self.fade if self.fade and now - self.fade["t0"] < FADE else None
+        if fade:
+            k = (now - fade["t0"]) / FADE
+            k = k * k * (3 - 2 * k)   # ease in and out
         for d in self.pixels:
             show = self.shows.get(d.id)
             if not (d.ok and d.active and show):
                 continue
             try:
-                d.frame(getattr(show, fn)(s, length) if fn != "team" else show.team(s))
+                f = getattr(show, fn)(s, length) if fn != "team" else show.team(s)
+                old = fade["from"].get(d.id) if fade else None
+                if old and len(old) == len(f):
+                    f = [tuple(a + (b - a) * k for a, b in zip(o, n)) for o, n in zip(old, f)]
+                self.last_frame[d.id] = f
+                d.frame(f)
             except Exception as e:
                 log(f"{d.name}: {type(e).__name__}: {e}")
                 d.ok, d.error = False, str(e)
@@ -132,6 +149,7 @@ class Engine:
             for d in self.scenes:
                 self.safe(d.interrupt)
         self.use(home)
+        self.fade_out()
         self.status["playing"] = None
 
     def team_frames(self, until):
@@ -303,6 +321,7 @@ class Engine:
                     self.keepalive(force=True)
                     t0 = time.time()
                     self.frames(r, THEME_LENGTH, t0, t0 + THEME_LENGTH)
+                    self.fade_out()
                 elif r.startswith("test:"):
                     self.test_device(r[5:], game_id)
                 elif r.startswith("play:"):
@@ -361,7 +380,12 @@ class Engine:
                         log(f"game day: {g['team']} vs {g['opp']} (lights only if they win)")
                     else:
                         log(f"game day: {g['team']} vs {g['opp']}, lights on")
-                        self.release(scenes=False)   # stop any theme first so the saved state is the real one
+                        self.fade_out()   # from the theme into team colours
+                        if self.theme["on"]:   # the theme already saved each light's real state: keep the lights
+                            self.theme["on"], self.status["theme_now"] = False, None
+                            for d in self.pixels:   # (only the ones picked for this team)
+                                if d.active and ids is not None and d.id not in ids:
+                                    self.safe(d.release)
                         self.take_over(ids=ids)
                         for d in self.scenes:
                             self.safe(d.team, home)
@@ -495,6 +519,8 @@ class Engine:
         if th == "shuffle" and (cur is None or now - self.theme["since"] > self.cfg["shuffle_minutes"] * 60):
             cur = random.choice([k for k in THEMES if k != self.theme["cur"]])
         if cur != self.theme["cur"]:
+            if self.theme["cur"]:
+                self.fade_out()   # shuffle: blend into the next theme
             self.theme.update(cur=cur, since=now, t0=now)
             self.status["theme_now"] = THEMES[cur]
             log("theme:", THEMES[cur])
@@ -509,10 +535,12 @@ class Engine:
         self.keepalive(force=True)
         for t in THEMES:
             t0 = time.time()
+            self.fade_out()
             self.status["theme_now"] = THEMES[t]
             if not self.frames(t, THEME_LENGTH, t0, t0 + 6):
                 break
         self.status["theme_now"] = None
+        self.fade_out()
         if not game_id:
             self.release()
 
@@ -526,7 +554,10 @@ class Engine:
         show = self.shows[dev_id]
         t0 = time.time()
         while time.time() - t0 < 4:
-            self.safe(d.frame, show.x_rainbow(time.time() - t0, 4))
+            f = show.x_rainbow(time.time() - t0, 4)
+            self.last_frame[d.id] = f
+            self.safe(d.frame, f)
             time.sleep(1 / FPS)
+        self.fade_out()
         if not was_active and not game_id and not self.theme["on"]:
             self.safe(d.release)
