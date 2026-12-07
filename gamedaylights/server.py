@@ -173,7 +173,7 @@ def make_handler(app):
             p = u.path
             try:
                 if p == "/" and not app.cfg["setup_done"]:
-                    return self.redirect("/setup")
+                    return self.redirect("setup")   # relative: works behind a path prefix (Home Assistant ingress)
                 if p in STATIC:
                     f = WEB / STATIC[p]
                     return self.reply(f.read_bytes(), ctype=CTYPES[f.suffix])

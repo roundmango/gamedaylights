@@ -231,7 +231,7 @@ async function summary() {
   $('pregame').value = cfg.pregame_minutes;
 }
 $('pregame').onchange = (e) => api('settings', {pregame_minutes: Math.max(0, +e.target.value || 0)});
-$('finish').onclick = async () => { await api('settings', {setup_done: true}); location.href = '/'; };
+$('finish').onclick = async () => { await api('settings', {setup_done: true}); location.href = './'; };
 
 // ---------- start ----------
 (async () => {
