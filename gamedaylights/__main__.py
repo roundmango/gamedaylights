@@ -1,8 +1,9 @@
-"""python -m gamedaylights [serve | discover | test EFFECT]
+"""python -m gamedaylights [serve | discover | test EFFECT | tray]
 
   serve     (default) run the lights and the web page (PORT, default 8080)
   discover  list lights found on the network
   test      play one effect on the configured lights, e.g.  test nfl:td  or  test nhl:goal
+  tray      desktop app with a menu-bar / tray icon (needs: pip install pystray pillow)
 
 Data (config, state) lives in $GAMEDAYLIGHTS_DATA, default ./data.
 """
@@ -23,6 +24,10 @@ def main(argv=None):
     cmd = argv[0] if argv else "serve"
     if cmd in ("-h", "--help", "help"):
         print(__doc__)
+        return
+    if cmd == "tray":
+        from .tray import main as tray_main
+        tray_main()
         return
     if cmd == "discover":
         print(json.dumps(discovery.all_devices(), indent=2))

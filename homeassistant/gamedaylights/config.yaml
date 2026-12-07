@@ -1,0 +1,21 @@
+name: GamedayLights
+version: "0.2.0"   # must match gamedaylights.__version__ (the image tag pulled from GHCR)
+slug: gamedaylights
+description: Your lights celebrate when your team scores, timed to your TV (Twinkly, WLED, Hue, Govee, Nanoleaf)
+url: https://github.com/roundmango/gamedaylights
+image: ghcr.io/roundmango/gamedaylights
+arch:
+  - aarch64
+  - amd64
+  - armv7
+startup: application
+boot: auto
+init: true
+# host network: needed to discover lights (broadcast / mDNS) and to stream UDP frames to them
+host_network: true
+ingress: true
+ingress_port: 8471
+panel_icon: mdi:string-lights
+panel_title: Game-day lights
+environment:
+  PORT: "8471"

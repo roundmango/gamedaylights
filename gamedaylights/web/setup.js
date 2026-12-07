@@ -18,7 +18,8 @@ async function loadStatus() {
 }
 
 // ---------- lights ----------
-const TYPE_NAMES = {twinkly: 'Twinkly', wled: 'WLED', hue: 'Hue bridge', preview: 'On-screen preview'};
+const TYPE_NAMES = {twinkly: 'Twinkly', wled: 'WLED', hue: 'Hue bridge', nanoleaf: 'Nanoleaf', govee: 'Govee', preview: 'On-screen preview'};
+const SCENE_TYPES = ['hue', 'govee'];   // no per-LED test pattern for these
 
 async function scan() {
   $('found').innerHTML = '<div class=note style="margin:10px 0">Looking for lights...</div>';
@@ -74,15 +75,18 @@ function renderDevices() {
     const st = devStatus[d.id];
     const el = document.createElement('div'); el.className = 'dev';
     const dot = !st ? '' : st.ok ? 'ok' : 'bad';
-    const info = st ? (st.ok ? (st.leds ? st.leds + ' LEDs' : st.type === 'hue' ? `${st.team_lights} team, ${st.flash_lights} flash light(s)` : 'connected') : (st.error || 'not connected')) : '';
+    const info = st ? (st.ok ? (st.leds ? st.leds + ' LEDs' : st.type === 'hue' ? `${st.team_lights} team, ${st.flash_lights} flash light(s)` : st.type === 'govee' ? (st.role === 'flash' ? 'flashes on scores' : 'team colours') : 'connected') : (st.error || 'not connected')) : '';
     el.innerHTML = `<div class=head><span class="dot ${dot}"></span><b>${esc(d.name || st?.name || TYPE_NAMES[d.type])}</b>
-        ${d.type !== 'hue' ? '<button class="small test">Test</button>' : ''}<button class="small warn rm">Remove</button></div>
+        ${!SCENE_TYPES.includes(d.type) ? '<button class="small test">Test</button>' : ''}<button class="small warn rm">Remove</button></div>
       <div class=note>${esc(TYPE_NAMES[d.type])}${d.host ? ' · ' + esc(d.host) : ''}${info ? ' · ' + esc(info) : ''}</div>
       <div class=body></div>`;
     el.querySelector('.rm').onclick = async () => { await api('devices/remove', {id: d.id}); await loadConfig(); renderDevices(); scanRender(); };
     const t = el.querySelector('.test'); if (t) t.onclick = () => act('devices/test', {id: d.id});
     const body = el.querySelector('.body');
-    if (d.type === 'hue') hueBody(d, body); else pixelBody(d, body);
+    if (d.type === 'hue') hueBody(d, body);
+    else if (d.type === 'govee') goveeBody(d, body);
+    else if (d.type === 'nanoleaf') nanoleafBody(d, body);
+    else pixelBody(d, body);
     box.appendChild(el);
   }
 }
@@ -111,20 +115,38 @@ function pixelBody(d, body) {
   const m = body.querySelector('.mapped'); if (m) m.onchange = layout;
 }
 
+// Hue bridge / Nanoleaf: press (or hold) a button on the device, then the server asks for a key for 60 s.
+function pairBody(d, body, help) {
+  body.innerHTML = `<div class=note style="margin-top:8px">${help}</div>
+    <button class="go pair" style="font-size:17px;padding:13px">Pair</button>`;
+  body.querySelector('.pair').onclick = async (e) => {
+    e.target.disabled = true;
+    try { toast((await api('pair', {id: d.id})).msg); } catch (err) { e.target.disabled = false; return toast(err.message); }
+    let j;
+    do { await new Promise((ok) => setTimeout(ok, 1500)); j = await api('pair?id=' + d.id); } while (j.state === 'waiting');
+    toast(j.msg);
+    await loadConfig(); renderDevices();
+  };
+}
+
+function nanoleafBody(d, body) {
+  if (!d.paired) return pairBody(d, body, 'Hold the power button on the Nanoleaf controller for 5-7 seconds until the lights flash, then tap Pair (within a minute).');
+  body.innerHTML = `<label class=note style="display:block;margin-top:8px">Brightness <input type=range min=10 max=100 value="${Math.round((d.brightness ?? 1) * 100)}" class=bri></label>
+    <div class=note>Each panel is one light; effects sweep across them by their position on the wall.</div>`;
+  body.querySelector('.bri').onchange = (e) => update(d.id, {brightness: e.target.value / 100});
+}
+
+function goveeBody(d, body) {
+  const role = d.role || 'team';
+  body.innerHTML = `<div class=note style="margin:8px 0">Needs <b>LAN Control</b> switched on for this light in the Govee app (device settings).</div>
+    <div class=light style="border:0"><span>Use it for</span><select>
+      <option value=team ${role === 'team' ? 'selected' : ''}>Team colours</option>
+      <option value=flash ${role === 'flash' ? 'selected' : ''}>Flash on scores</option></select></div>`;
+  body.querySelector('select').onchange = (e) => update(d.id, {role: e.target.value});
+}
+
 function hueBody(d, body) {
-  if (!d.paired) {
-    body.innerHTML = `<div class=note style="margin-top:8px">Press the round button on top of the Hue bridge, then tap Pair (within a minute).</div>
-      <button class="go pair" style="font-size:17px;padding:13px">Pair</button>`;
-    body.querySelector('.pair').onclick = async (e) => {
-      e.target.disabled = true;
-      try { toast((await api('hue/pair', {id: d.id})).msg); } catch (err) { e.target.disabled = false; return toast(err.message); }
-      let j;
-      do { await new Promise((ok) => setTimeout(ok, 1500)); j = await api('hue/pair?id=' + d.id); } while (j.state === 'waiting');
-      toast(j.msg);
-      await loadConfig(); renderDevices();
-    };
-    return;
-  }
+  if (!d.paired) return pairBody(d, body, 'Press the round button on top of the Hue bridge, then tap Pair (within a minute).');
   body.innerHTML = `<div class=note style="margin:8px 0">For each light: <b>Team colours</b> = team colours during the game and effects on scores. <b>Flash on scores</b> = left alone, quick flash when your team scores (if it's on).</div><div class=lights><div class=note>Loading lights...</div></div>`;
   const box = body.querySelector('.lights');
   const show = (lights) => {
@@ -151,26 +173,50 @@ function hueBody(d, body) {
 }
 
 // ---------- teams ----------
+// League picker (grouped by sport) + a search box: college football alone has ~140 teams.
+function buildLeaguePicker() {
+  const box = $('leaguetabs');
+  if (box.children.length) return;
+  box.style.display = 'flex'; box.style.flexWrap = 'wrap';
+  const sel = document.createElement('select'); sel.id = 'leaguesel'; sel.style.flex = '1 1 160px';
+  const sports = [...new Set(cfg.leagues.map((l) => l.sport))];
+  for (const sp of sports) {
+    const g = document.createElement('optgroup'); g.label = sp;
+    for (const l of cfg.leagues.filter((x) => x.sport === sp)) {
+      const o = document.createElement('option'); o.value = l.id; o.textContent = l.name; g.appendChild(o);
+    }
+    sel.appendChild(g);
+  }
+  sel.onchange = () => { league = sel.value; $('teamsearch').value = ''; showTeams(); };
+  const q = document.createElement('input'); q.type = 'text'; q.id = 'teamsearch'; q.placeholder = 'Search teams';
+  q.style.flex = '1 1 140px';
+  q.oninput = () => renderGrid();
+  box.appendChild(sel); box.appendChild(q);
+}
+
+const leagueName = (id) => (cfg.leagues.find((l) => l.id === id) || {name: id}).name;
+
 async function showTeams() {
   $('opp').checked = cfg.celebrate_opp;
-  const tabs = $('leaguetabs');
-  if (!tabs.children.length) {
-    for (const l of cfg.leagues) {
-      const b = document.createElement('button'); b.textContent = l.name; b.dataset.l = l.id;
-      b.onclick = () => { league = l.id; showTeams(); };
-      tabs.appendChild(b);
-    }
-  }
+  buildLeaguePicker();
   league = league || (cfg.teams[0] || 'nfl').split(':')[0];
-  for (const b of tabs.children) b.classList.toggle('on', b.dataset.l === league);
+  $('leaguesel').value = league;
   for (const l of new Set([league, ...cfg.teams.map((k) => k.split(':')[0])])) {
     if (!teams[l]) {
-      try { teams[l] = (await api('teams?league=' + l)).teams; } catch (e) { $('teamgrid').innerHTML = `<div class=note>Couldn't load teams (${esc(e.message)}). Is the internet reachable?</div>`; return; }
+      if (l === league) $('teamgrid').innerHTML = '<div class=note>Loading teams...</div>';
+      try { teams[l] = (await api('teams?league=' + encodeURIComponent(l))).teams; } catch (e) { $('teamgrid').innerHTML = `<div class=note>Couldn't load teams (${esc(e.message)}). Is the internet reachable?</div>`; return; }
     }
   }
   renderPicked();
+  renderGrid();
+}
+
+function renderGrid() {
+  const q = ($('teamsearch').value || '').trim().toLowerCase();
   const grid = $('teamgrid'); grid.innerHTML = '';
-  for (const t of teams[league]) {
+  const list = (teams[league] || []).filter((t) => !q || t.name.toLowerCase().includes(q) || t.abbr.toLowerCase().includes(q));
+  if (!list.length) { grid.innerHTML = '<div class=note>No teams match.</div>'; return; }
+  for (const t of list) {
     const i = cfg.teams.indexOf(t.key);
     const el = document.createElement('div'); el.className = 'team' + (i >= 0 ? ' on' : ''); el.title = t.name;
     el.innerHTML = `${i >= 0 ? `<span class=rank>${i + 1}</span>` : ''}<img src="${esc(t.logo)}" alt="" loading=lazy><div>${esc(t.abbr)}</div>`;
@@ -188,7 +234,7 @@ function renderPicked() {
   cfg.teams.forEach((k, i) => {
     const t = teamByKey(k);
     const c = document.createElement('span'); c.className = 'chip';
-    c.innerHTML = `${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ''}${i + 1}. ${esc(t.name)} <span class=note>${esc(k.split(':')[0].toUpperCase())}</span>
+    c.innerHTML = `${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ''}${i + 1}. ${esc(t.name)} <span class=note>${esc(leagueName(k.split(':')[0]))}</span>
       ${i > 0 ? '<button class=up title="Higher priority">↑</button>' : ''}<button class=x title=Remove>✕</button>`;
     c.querySelector('.x').onclick = () => saveTeams(cfg.teams.filter((x) => x !== k));
     const up = c.querySelector('.up');
@@ -200,7 +246,7 @@ function renderPicked() {
 async function saveTeams(list) {
   cfg.teams = list;
   await api('teams', {teams: list});
-  showTeams();
+  renderPicked(); renderGrid();
 }
 $('opp').onchange = (e) => api('settings', {celebrate_opp: e.target.checked});
 

@@ -142,7 +142,7 @@ class Engine:
 
     def scoreboard(self):
         games, wanted = [], self.wanted()
-        for lid in sorted({k.split(":")[0] for k in wanted}):
+        for lid in sorted({k.split(":", 1)[0] for k in wanted}):
             lg = LEAGUES.get(lid)
             if not lg:
                 continue
@@ -242,7 +242,7 @@ class Engine:
             self.load_devices()
         log(f"ready: {len(self.devices)} device(s), watching {', '.join(self.wanted()) or 'no teams yet'}")
         queue, game_id, win_until, finished = [], None, 0, False
-        last_us, last_them, home, opp_pal, league = None, None, None, None, None
+        prev_g, memo, home, opp_pal, league = None, {}, None, None, None
         pending, used_plays, next_pbp = [], set(), 0
         last_state, next_poll = None, 0
         while True:
@@ -310,7 +310,7 @@ class Engine:
                     g = self.pick(games, now, None)
                 if g and g["id"] != game_id and g["state"] in ("pre", "in"):
                     game_id, finished, league = g["id"], False, LEAGUES[g["league"]]
-                    last_us, last_them = g["us"], g["them"]
+                    prev_g, memo = g, {}   # scores already on the board when we start aren't new
                     pending.clear(); queue.clear()
                     last_state = g["state"]
                     try:   # plays already on the feed (e.g. after a restart) can't be new scores
@@ -332,7 +332,7 @@ class Engine:
                     self.status["game"] = g
                     lid = league.id
                     self.match_taps(g)
-                    if g["state"] == "in":
+                    if g["state"] == "in" and league.has_clock:
                         self.status["hist"] = [h for h in self.status["hist"] if now - h[0] < 300] + \
                                               [(now, g["clock_s"], g["period"])]
                     delay, lag = self.cfg.delay(lid), self.state.feed_lag(lid)
@@ -341,23 +341,20 @@ class Engine:
                         log(f"{league.start_kind}, showing it in {when - now:.0f}s")
                         queue.append((when, league.start_kind)); queue.sort()
                     last_state = g["state"]
-                    for side, new, old in (("us", g["us"], last_us), ("them", g["them"], last_them)):
-                        if old is None or new <= old:
-                            continue
+                    if g["us"] > prev_g["us"]:
+                        self.status["last_score_at"] = now
+                        self.status["last_score"] = f"+{g['us'] - prev_g['us']} ({g['us']}-{g['them']})"
+                    for side, k, d in league.detect(prev_g, g, memo):
                         if side == "them" and not self.cfg["celebrate_opp"] and g["opp"] not in self.wanted():
-                            log(f"{g['opp']} scored ({g['us']}-{g['them']}), opponent celebrations are off")
+                            log(f"{g['opp']}: {k} ({g['us']}-{g['them']}), opponent celebrations are off")
                             continue
-                        d = new - old
-                        k = league.classify(d) if side == "us" else "opp_" + league.classify(d)
                         who = g["team"] if side == "us" else g["opp"]
                         # the scoreboard updates a few seconds after the real play; the TV shows it `delay` after it
                         when = now - lag + delay
-                        log(f"{who} scored {d} ({g['us']}-{g['them']}), showing it in {when - now:.0f}s")
-                        if side == "us":
-                            self.status["last_score_at"], self.status["last_score"] = now, f"+{d} ({g['us']}-{g['them']})"
+                        log(f"{who}: {k} (+{d}, {g['us']}-{g['them']}), showing it in {when - now:.0f}s")
                         queue.append((when, k)); queue.sort()
-                        pending.append({"q": (when, k), "at": now, "k": k})
-                    last_us, last_them = g["us"], g["them"]
+                        pending.append({"q": (when, k), "at": now, "k": k, "d": d})
+                    prev_g = g
                     if pending and now >= next_pbp:   # ESPN posts plays 1-2 min late: keep looking until it does
                         next_pbp = now + 6
                         try:
@@ -366,9 +363,10 @@ class Engine:
                             sc = []
                         for pd in list(pending):
                             hit = [p for p in sc if pd["at"] - 180 < p.t <= pd["at"]]
-                            after = league.after_play.get(pd["k"].replace("opp_", ""), 0)
                             if hit:
                                 p = hit[-1]; used_plays.add(p.t); sc.remove(p); pending.remove(pd)
+                                kind = league.refine(pd["k"], p, pd["d"])   # e.g. a run that was a home run
+                                after = league.after(kind)
                                 lag_now = pd["at"] - (p.t + after)   # how late the scoreboard was this time
                                 if 0 <= lag_now <= 20:   # longer = a replay review held the score, not normal lag
                                     with self.state.lock:
@@ -377,15 +375,15 @@ class Engine:
                                 when = max(now, p.t + delay + after)
                                 was_queued = pd["q"] in queue
                                 if was_queued:
-                                    queue.remove(pd["q"]); queue.append((when, pd["k"])); queue.sort()
-                                log(f"  {pd['k']}: play posted ({p.text[:50]}); scoreboard was {lag_now:.0f}s behind, "
+                                    queue.remove(pd["q"]); queue.append((when, kind)); queue.sort()
+                                log(f"  {kind}: play posted ({p.text[:50]}); scoreboard was {lag_now:.0f}s behind, "
                                     f"{'now showing in %.0fs' % (when - now) if was_queued else 'already shown'}")
                             elif now - pd["at"] > 240:
                                 pending.remove(pd)
                     if g["final"] and not finished:
                         finished = True
-                        won = g["us"] > g["them"]
-                        log(f"final {g['us']}-{g['them']}: {'WIN' if won else 'loss'}")
+                        won = g["us"] > g["them"]   # a draw fades out like a loss
+                        log(f"final {g['us']}-{g['them']}: {'WIN' if won else 'draw' if g['us'] == g['them'] else 'loss'}")
                         queue.append((now + delay + 5, "win" if won else "loss"))
                 elif not game_id:
                     self.status["game"] = g

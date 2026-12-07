@@ -25,3 +25,12 @@ If you are reporting a timing problem, please include:
 - how you watch (cable, app ...);
 - the log lines around the score. They show when the score was seen, the feed lag and when it was
   shown.
+
+## Releasing
+
+1. Bump `__version__` in `gamedaylights/__init__.py` **and** `version` in
+   `homeassistant/gamedaylights/config.yaml` (a test checks they match: the add-on pulls the image with
+   that tag).
+2. Tag `vX.Y.Z` and push the tag. Then:
+   - CI publishes the Docker image (`X.Y.Z`, `X.Y`, `latest`) for amd64, arm64 and armv7;
+   - CI builds the Windows and macOS tray apps and attaches them to the GitHub release.

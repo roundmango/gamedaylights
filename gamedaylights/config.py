@@ -8,6 +8,7 @@ Files are written owner-only because config.json holds the Hue app key.
 import copy
 import json
 import os
+import sys
 import threading
 from pathlib import Path
 
@@ -42,8 +43,24 @@ DEFAULT_STATE = {
 }
 
 
+APP_MODE = False   # set by the tray app: keep data in the user's app-data folder, not ./data
+
+
+def app_data_dir():
+    """Per-user app data folder (desktop builds)."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "GamedayLights"
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "GamedayLights"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "gamedaylights"
+
+
 def data_dir():
-    return Path(os.environ.get("GAMEDAYLIGHTS_DATA") or Path.cwd() / "data")
+    if os.environ.get("GAMEDAYLIGHTS_DATA"):
+        return Path(os.environ["GAMEDAYLIGHTS_DATA"])
+    if APP_MODE or getattr(sys, "frozen", False):
+        return app_data_dir()
+    return Path.cwd() / "data"
 
 
 class Store:

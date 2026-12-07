@@ -3,6 +3,8 @@
   Twinkly  UDP broadcast "discover" on port 5555
   WLED     mDNS _wled._tcp
   Hue      mDNS _hue._tcp, plus the discovery.meethue.com cloud lookup
+  Nanoleaf mDNS _nanoleafapi._tcp
+  Govee    LAN API multicast scan (needs "LAN Control" on in the Govee app)
 
 Broadcast and multicast only reach the local network segment: in Docker this needs host networking.
 Anything not found can be added by IP in the setup wizard.
@@ -150,6 +152,15 @@ def wled(timeout=2.0):
     return [{"type": "wled", "host": d["ip"], "name": d["name"]} for d in mdns("_wled._tcp.local", timeout)]
 
 
+def nanoleaf(timeout=2.0):
+    return [{"type": "nanoleaf", "host": d["ip"], "name": d["name"]} for d in mdns("_nanoleafapi._tcp.local", timeout)]
+
+
+def govee(timeout=2.0):
+    from .drivers.govee import discover
+    return discover(timeout)
+
+
 def hue(timeout=2.0):
     found = {d["ip"]: {"type": "hue", "host": d["ip"], "name": d["name"]} for d in mdns("_hue._tcp.local", timeout)}
     try:   # Philips' cloud lookup: works when multicast doesn't (rate limited; fine for a wizard)
@@ -166,7 +177,7 @@ def all_devices(timeout=2.5):
     """Everything we can find, probed for details (name, LED count). Runs the scans in parallel."""
     from .drivers import PROBES
     with concurrent.futures.ThreadPoolExecutor(8) as ex:
-        scans = [ex.submit(f, timeout) for f in (twinkly, wled, hue)]
+        scans = [ex.submit(f, timeout) for f in (twinkly, wled, hue, nanoleaf, govee)]
         found = []
         for s in scans:
             try:
@@ -184,7 +195,7 @@ def _probe(probes, d):
         return dict(d, error=str(e))
 
 
-def probe_host(host, types=("twinkly", "wled", "hue")):
+def probe_host(host, types=("twinkly", "wled", "hue", "nanoleaf", "govee")):
     """What is at this IP? For devices added by hand."""
     from .drivers import PROBES
     try:

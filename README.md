@@ -14,13 +14,22 @@ team-colour stripes run on your lights. Between games, pick an ambient theme.
 - **Timed to your TV, not the live feed.** Lights fire when the score is on *your* screen, never before.
   Tap **Snap!** or **Puck drop!** a couple of times during a game and the app matches your taps to the
   play-by-play, setting your TV delay to the second.
-- **Lights:** Twinkly, WLED, Philips Hue (gradient lights included), plus an on-screen virtual tree to
-  try it without any hardware.
-- **Leagues:** NFL and NHL so far.
+- **Lights:**
+  - Twinkly, WLED, Nanoleaf, Philips Hue (gradient lights included) and Govee (LAN Control).
+  - An on-screen virtual tree, to try it without any hardware.
+- **Leagues:**
+  - NFL, college football, NHL, NBA, MLB.
+  - Soccer: Premier League, MLS, LaLiga, Bundesliga, Serie A, Ligue 1, Champions League.
+- **Each sport celebrates its own way:**
+  - Football: touchdowns and field goals.
+  - Hockey: the goal lamp.
+  - Basketball: lead changes, big runs and buzzer-beaters (not every basket).
+  - Baseball: runs, home runs and grand slams.
 - **Puts everything back:** every light returns exactly to how it was after the game, even after a
   restart.
-- **Simple to run:** set up from your phone; no dependencies (Python standard library only); runs in
-  Docker or straight from Python.
+- **Simple to run:** set up from your phone.
+- **Runs almost anywhere:** Docker, a Home Assistant add-on, a Windows or Mac tray app, or plain Python
+  (standard library only).
 
 **[How it works →](docs/how-it-works.md)**
 
@@ -42,6 +51,25 @@ docker run -d --name gamedaylights --network host -v "$PWD/data:/data" --restart
 
 Host networking is needed so the app can find your lights and stream to them.
 
+### Home Assistant
+
+1. Go to **Settings → Add-ons → Add-on store → ⋮ → Repositories**.
+2. Add `https://github.com/roundmango/gamedaylights`.
+3. Install **GamedayLights**.
+
+It shows up in the sidebar. On your phone, open `http://homeassistant.local:8471`.
+
+### Windows / Mac
+
+1. Download the app from the [latest release](https://github.com/roundmango/gamedaylights/releases/latest).
+2. Run it. It sits in the system tray / menu bar; choose **Open GamedayLights**.
+
+The builds aren't code-signed yet, so the first launch needs one extra step:
+- **Mac:** System Settings → Privacy & Security → **Open Anyway**.
+- **Windows:** in the SmartScreen warning, **More info → Run anyway**.
+
+Allow local network access when asked; it's needed to find your lights.
+
 ### Python 3.9+
 
 ```sh
@@ -57,36 +85,40 @@ Then open `http://<that machine>:8080` on your phone and follow setup.
   <img src="docs/images/game-page.png" width="200" alt="Game page">
 </p>
 
-1. **Lights:** add what the scan finds (or type an IP). Pair a Hue bridge with its button, then choose
-   which lights show team colours and which just flash on scores.
-2. **Teams:** pick any mix of NFL and NHL teams. Order sets priority when two play at once.
+1. **Lights:** add what the scan finds, or type an IP.
+   - Pair a Hue bridge with its button, or a Nanoleaf by holding its power button.
+   - Choose which Hue and Govee lights show team colours and which just flash on scores.
+2. **Teams:** pick teams from any mix of leagues. Order sets priority when two play at once.
 3. **How you watch:** antenna, cable, live TV app or streaming sets a starting delay. Fine-tune it with a
-   couple of taps during your first game.
+   couple of taps during your first game (**Snap!**, **Puck drop!**, **Basket!**, **Pitch!** or
+   **Kick-off!**).
 
 ### Commands
 
 ```sh
 python3 -m gamedaylights            # run (web page on $PORT, default 8080)
 python3 -m gamedaylights discover   # list lights found on the network
-python3 -m gamedaylights test nfl:td   # play one effect on your configured lights (also nfl:fg, nhl:goal, ...)
+python3 -m gamedaylights test nfl:td   # play one effect on your lights (also nhl:goal, nba:run, mlb:hr, eng.1:goal ...)
+python3 -m gamedaylights tray       # tray / menu-bar app (needs: pip install pystray pillow)
 ```
 
-Settings are stored in `./data` (or `$GAMEDAYLIGHTS_DATA`), including your Hue key, so keep that folder
-private. The web page has no login: run it on your home network only.
+Settings are stored in `./data` (or `$GAMEDAYLIGHTS_DATA`), including your Hue and Nanoleaf keys, so keep
+that folder private. The tray app uses your user app-data folder instead. The web page has no login: run it on your home network only.
 
 ## Contributing
 
 Ideas, bug reports and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 Especially welcome:
-- more leagues (NBA, MLB, college football and soccer are next);
-- more light types (Govee, Nanoleaf);
+- more leagues and competitions;
+- more light types (LIFX, Govee segment control);
+- reports from real games in the newer leagues (see [limits](docs/how-it-works.md#limits-and-honesty));
 - hand-tuned team colours.
 
 ## Disclaimer
 
 Scores come from ESPN's public but **unofficial, undocumented** API. It can change or stop working
 without notice. This project isn't affiliated with or endorsed by ESPN, any league or team, Twinkly,
-WLED or Signify (Philips Hue). Team names and logos belong to their owners; logos are loaded from ESPN
+WLED, Nanoleaf, Govee or Signify (Philips Hue). Team names and logos belong to their owners; logos are loaded from ESPN
 at runtime and aren't included in this repository.
 
 ## Licence

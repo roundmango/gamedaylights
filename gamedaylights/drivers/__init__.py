@@ -4,13 +4,17 @@
   {"id": "d2", "type": "wled", "host": "...", "layout": {"turns": 1, "reverse": false}, "udp_port": 21324}
   {"id": "d3", "type": "hue", "host": "...", "key": "<app key>", "lights": {"<light id>": "team" | "flash"}}
   {"id": "d4", "type": "preview", "leds": 100}
+  {"id": "d5", "type": "nanoleaf", "host": "...", "key": "<auth token>"}
+  {"id": "d6", "type": "govee", "host": "...", "role": "team" | "flash"}
 
 layout (pixel devices): turns = how many times the string winds round (a tree), 1 for a straight strip.
 """
-from . import hue, preview, twinkly, wled
+from . import govee, hue, nanoleaf, preview, twinkly, wled
 
-TYPES = {"twinkly": twinkly.Twinkly, "wled": wled.WLED, "hue": hue.Hue, "preview": preview.Preview}
-PROBES = {"twinkly": twinkly.probe, "wled": wled.probe, "hue": hue.probe}
+TYPES = {"twinkly": twinkly.Twinkly, "wled": wled.WLED, "hue": hue.Hue, "nanoleaf": nanoleaf.Nanoleaf,
+         "govee": govee.Govee, "preview": preview.Preview}
+PROBES = {"twinkly": twinkly.probe, "wled": wled.probe, "hue": hue.probe, "nanoleaf": nanoleaf.probe, "govee": govee.probe}
+PAIRERS = {"hue": hue.pair, "nanoleaf": nanoleaf.pair}   # one attempt each: key/token, or None while waiting for the button
 
 
 def build(cfg, state):

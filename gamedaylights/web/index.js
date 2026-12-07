@@ -7,19 +7,21 @@ function fmt(c, p) {
   c = Math.max(0, c);
   const m = Math.floor(c / 60), x = Math.floor(c % 60);
   const pl = S ? S.period_label : 'Q';
-  return pl + (p > (pl === 'P' ? 3 : 4) ? 'OT' : p) + '  ' + m + ':' + String(x).padStart(2, '0');
+  return pl + (p > (S ? S.periods : 4) ? 'OT' : p) + '  ' + m + ':' + String(x).padStart(2, '0');
 }
 
-// Game clock as it was at time t, from the clock samples the server took (runs down between samples).
+// Game clock as it was at time t, from the clock samples the server took (runs between samples;
+// down for most sports, up for soccer).
 function clockAt(t) {
+  const up = S && S.clock_up, dir = up ? -1 : 1;
   let e = null, n = null;
   for (const h of hist) { if (h.t <= t) e = h; else n = n || h; }
   if (!e) return null;
   let run = false;
-  if (n) run = n.p === e.p && n.c < e.c;
-  else { const i = hist.indexOf(e), pr = hist[i - 1]; run = pr && pr.p === e.p && e.c < pr.c; }
+  if (n) run = n.p === e.p && dir * (e.c - n.c) > 0;
+  else { const i = hist.indexOf(e), pr = hist[i - 1]; run = pr && pr.p === e.p && dir * (pr.c - e.c) > 0; }
   let c = e.c;
-  if (run) { c = e.c - (t - e.t); if (n) c = Math.max(c, n.c); }
+  if (run) { c = e.c - dir * (t - e.t); if (n) c = up ? Math.min(c, n.c) : Math.max(c, n.c); }
   return fmt(c, e.p);
 }
 
@@ -62,7 +64,8 @@ async function load() {
   const g = S.game;
   $('game').textContent = g ? `${g.abbr} ${g.us} - ${g.them} ${g.opp_abbr}  (${g.clock})` + (S.playing ? '  ·  ' + S.playing : '')
     : (S.playing ? 'Playing: ' + S.playing : 'No game right now');
-  $('tap').textContent = S.tap_label;
+  $('calcard').classList.toggle('hidden', !S.tap_label);   // sports without tap calibration
+  if (S.tap_label) $('tap').textContent = S.tap_label;
   if (S.cal) $('cal').textContent = S.cal; else $('cal').textContent = S.tap_help;
   $('last').textContent = S.last_score ? `Last score ${S.last_score}, ${S.ago}s ago on the live feed. Tap the green button when you see it on TV.`
     : 'Tap the green button the moment a score happens on your TV.';
@@ -83,7 +86,7 @@ async function load() {
     const box = $('tests'); box.innerHTML = '';
     for (const l of leagues) for (const [kind, label] of S.test_buttons[l] || []) {
       const b = document.createElement('button');
-      b.textContent = (leagues.length > 1 ? l.toUpperCase() + ' ' : '') + label;
+      b.textContent = (leagues.length > 1 ? (S.league_names[l] || l) + ': ' : '') + label;
       b.onclick = () => act('play', {league: l, kind});
       box.appendChild(b);
     }

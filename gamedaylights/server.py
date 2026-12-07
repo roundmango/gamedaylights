@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__, colors, discovery
 from .config import DELAY_PRESETS
-from .drivers import TYPES
+from .drivers import PAIRERS, TYPES
 from .drivers import hue as hue_drv
 from .effects import THEMES
 from .leagues import LEAGUES
@@ -50,6 +50,8 @@ class App:
             d["name"] = d["name"] or "Preview (in this page)"
         if t == "wled":
             d["layout"] = {"turns": 1, "reverse": False}
+        if t == "govee":
+            d["role"] = "team"
         with self.cfg.lock:
             self.cfg["devices"].append(d)
             self.cfg.save()
@@ -61,7 +63,7 @@ class App:
         if not d:
             raise ValueError("no such device")
         with self.cfg.lock:
-            for k in ("name", "enabled", "brightness", "layout", "lights", "udp_port", "leds"):
+            for k in ("name", "enabled", "brightness", "layout", "lights", "udp_port", "leds", "role"):
                 if k in body:
                     d[k] = body[k]
             self.cfg.save()
@@ -74,19 +76,23 @@ class App:
             self.cfg.save()
         self.engine.reload = True
 
+    PAIR_HELP = {"hue": "Press the round button on top of the bridge now...",
+                 "nanoleaf": "Hold the power button on the controller for 5-7 seconds, until the lights flash..."}
+
     def start_pair(self, dev_id):
+        """Hue bridge or Nanoleaf: keep asking for a key for 60 s while the user presses the button."""
         d = self.cfg.device(dev_id)
-        if not d or d["type"] != "hue":
-            raise ValueError("not a Hue bridge")
-        job = {"state": "waiting", "msg": "Press the round button on top of the bridge now...", "until": time.time() + 60}
+        if not d or d["type"] not in PAIRERS:
+            raise ValueError("this device doesn't need pairing")
+        job = {"state": "waiting", "msg": self.PAIR_HELP[d["type"]], "until": time.time() + 60}
         self.pairing[dev_id] = job
 
         def run():
             while time.time() < job["until"]:
                 try:
-                    key = hue_drv.pair(d["host"])
+                    key = PAIRERS[d["type"]](d["host"])
                 except Exception as e:
-                    job.update(state="error", msg=f"Couldn't reach the bridge: {e}")
+                    job.update(state="error", msg=f"Couldn't reach it: {e}")
                     return
                 if key:
                     with self.cfg.lock:
@@ -94,7 +100,7 @@ class App:
                         self.cfg.save()
                     self.engine.reload = True
                     job.update(state="paired", msg="Paired!")
-                    log(f"hue {d['host']}: paired")
+                    log(f"{d['type']} {d['host']}: paired")
                     return
                 time.sleep(2)
             job.update(state="timeout", msg="The button wasn't pressed in time. Try again.")
@@ -120,7 +126,7 @@ class App:
         e, cfg = self.engine, self.cfg
         g = e.status["game"]
         t = time.time()
-        lid = g["league"] if g else (cfg["teams"][0].split(":")[0] if cfg["teams"] else "nfl")
+        lid = g["league"] if g else (cfg["teams"][0].split(":", 1)[0] if cfg["teams"] else "nfl")
         lg = LEAGUES.get(lid, LEAGUES["nfl"])
         at = e.status["last_score_at"]
         return {
@@ -130,11 +136,13 @@ class App:
             "hist": [[round(t - a, 1), c, p] for a, c, p in e.status["hist"]],
             "muted": bool(self.state["muted"]), "cal": e.status["cal_msg"], "pending_taps": len(e.status["taps"]),
             "tap_label": lg.tap_label, "tap_help": lg.tap_help, "period_label": lg.period_label,
+            "periods": lg.periods, "has_clock": lg.has_clock, "clock_up": lg.clock_up,
             "theme": cfg["theme"], "theme_now": e.status["theme_now"], "themes": THEMES,
             "playing": e.status["playing"],
             "devices": [d.status() for d in e.devices],
             "has_pixels": any(d.kind == "pixels" for d in e.devices),
             "teams": cfg["teams"], "test_buttons": {l.id: l.test_buttons for l in LEAGUES.values()},
+            "league_names": {l.id: l.name for l in LEAGUES.values()},
         }
 
     def teams(self, league):
@@ -181,7 +189,7 @@ def make_handler(app):
                     return self.reply(app.status())
                 if p == "/api/config":
                     return self.reply(dict(app.cfg.public(), presets=DELAY_PRESETS,
-                                           leagues=[{"id": l.id, "name": l.name} for l in LEAGUES.values()]))
+                                           leagues=[{"id": l.id, "name": l.name, "sport": l.sport} for l in LEAGUES.values()]))
                 if p == "/api/teams":
                     return self.reply({"teams": app.teams(q.get("league", "nfl"))})
                 if p == "/api/preview":
@@ -190,7 +198,7 @@ def make_handler(app):
                                                    for d in app.engine.pixels if d.type == "preview" and d.ok]})
                 if p == "/api/scan":
                     return self.reply({"running": app.scan["running"], "found": app.scan["found"], "at": app.scan["at"]})
-                if p == "/api/hue/pair":
+                if p in ("/api/pair", "/api/hue/pair"):
                     return self.reply(app.pairing.get(q.get("id"), {"state": "idle"}))
                 if p == "/api/hue/lights":
                     d = app.cfg.device(q.get("id"))
@@ -226,7 +234,7 @@ def make_handler(app):
             elif p == "/api/probe":
                 found = discovery.probe_host(b.get("host", "").strip())
                 if not found:
-                    raise ValueError("No Twinkly, WLED or Hue bridge answered at that address.")
+                    raise ValueError("No Twinkly, WLED, Hue bridge, Nanoleaf or Govee light answered at that address.")
                 return {"device": found}
             elif p == "/api/devices/add":
                 return {"device": app.add_device(b)}
@@ -236,13 +244,13 @@ def make_handler(app):
                 app.remove_device(b.get("id"))
             elif p == "/api/devices/test":
                 e.request("test:" + str(b.get("id")))
-            elif p == "/api/hue/pair":
+            elif p in ("/api/pair", "/api/hue/pair"):
                 return app.start_pair(b.get("id"))
             elif p == "/api/hue/identify":
                 d = cfg.device(b.get("id"))
                 hue_drv.identify(d["host"], d["key"], b.get("light"))
             elif p == "/api/teams":
-                teams = [t for t in b.get("teams", []) if isinstance(t, str) and t.split(":")[0] in LEAGUES]
+                teams = [t for t in b.get("teams", []) if isinstance(t, str) and t.split(":", 1)[0] in LEAGUES]
                 cfg.update(teams=list(dict.fromkeys(teams)))
                 log("teams now:", ", ".join(cfg["teams"]) or "none")
             elif p == "/api/settings":

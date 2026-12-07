@@ -22,8 +22,8 @@ flowchart LR
     ESPN[(ESPN scoreboard<br/>+ play-by-play)] -->|poll every 3-10 s| Engine
     Phone[Phone web page] <-->|taps, settings, status| Server[Web server]
     Server <--> Engine[Game engine]
-    Engine -->|frames, 20 fps| Pixels[Twinkly / WLED / preview]
-    Engine -->|colour commands| Hue[Hue bridge]
+    Engine -->|frames, 20 fps| Pixels[Twinkly / WLED / Nanoleaf / preview]
+    Engine -->|colour commands| Hue[Hue bridge / Govee]
     Engine <--> Data[(data/config.json<br/>data/state.json)]
 ```
 
@@ -34,11 +34,14 @@ It's one Python process using only the standard library:
 | `engine.py` | The game loop: polls scores, schedules effects, drives the lights |
 | `leagues/` | ESPN client, plus the rules for each sport (what a score means, which plays to calibrate against) |
 | `effects.py` | Every animation as a function of time and LED position, plus the between-game themes |
-| `drivers/` | Twinkly, WLED, Hue and the on-screen preview |
+| `drivers/` | Twinkly, WLED, Nanoleaf, Hue, Govee and the on-screen preview |
 | `discovery.py` | Finds lights on your network |
 | `server.py`, `web/` | The phone page and the setup wizard |
 
 ## Following the game
+
+Supported: **NFL, college football (FBS), NHL, NBA, MLB** and soccer (**Premier League, MLS, LaLiga,
+Bundesliga, Serie A, Ligue 1, Champions League**).
 
 The engine polls ESPN's scoreboard for every league you follow: every 10 seconds normally, and every
 3 seconds while one of your games is being played.
@@ -51,12 +54,24 @@ The engine polls ESPN's scoreboard for every league you follow: every 10 seconds
 - **When the game ends:**
   - **Win:** a two-minute victory show. After that your between-games theme comes on if you picked
     one; if not, the lights stay in team colours for a couple of hours.
-  - **Loss:** the lights fade out and go straight back to normal.
+  - **Loss (or a draw):** the lights fade out and go straight back to normal.
 - **"Lights off for this game":** turns them off for the rest of that game only.
 
-Scores are detected by watching the score itself change, not by parsing commentary. In football the
-size of the jump says what happened: 6+ is a touchdown, 3 a field goal, 2 a two-point conversion or
-safety, 1 an extra point. In hockey every change is a goal.
+Scores are detected by watching the score itself change, not by parsing commentary. Each sport
+decides what a change means:
+
+- **Football (NFL and college):** the size of the jump says what happened. 6+ is a touchdown, 3 a field
+  goal, 2 a two-point conversion or safety, 1 an extra point.
+- **Hockey and soccer:** every change is a goal.
+- **Basketball:** scores come too often to celebrate every basket, so only these count:
+  - your team **taking the lead**;
+  - a **run** of 8+ unanswered points (once per run);
+  - a **buzzer-beater** (you score as the clock runs out).
+
+  Plus the tip-off and the win.
+- **Baseball:** every **run**. A **home run** gets a bigger effect, and a **grand slam** the biggest.
+  It's a home run if ESPN's last-play text says so; if the play-by-play arrives before the effect plays,
+  it can still upgrade a run to a home run.
 
 ## The hard part: matching your TV
 
@@ -98,25 +113,41 @@ it appears, the engine:
 
 1. Moves the effect to the exact time (if it hasn't played yet):
    `wallclock + after_play + delay`. `after_play` is how long after that timestamp the score becomes
-   visible on TV. Football timestamps the snap, so it's 6 s for a touchdown, 4 s for a field goal,
-   3 s for an extra point and 5 s for a two-point play. Hockey timestamps the goal itself, so it's 0.
+   visible on TV:
+   - **Football** timestamps the snap: 6 s for a touchdown, 4 s for a field goal, 3 s for an extra
+     point, 5 s for a two-point play.
+   - **Hockey and soccer** timestamp the goal itself: 0 s.
+   - **Basketball:** 1 s.
+   - **Baseball** timestamps the pitch: about 4 s for a home run, 5 s for other runs.
 2. Learns `feed_lag` from how late the scoreboard was this time, averaged with what it knew before.
    It only learns from 0–20 s gaps: a longer one means a replay review held the score up, which says
    nothing about normal lag.
 
 ### Step 3: calibrating your delay with a tap
 
-On the game page there's a big green button: **Snap!** for football, **Puck drop!** for hockey.
+On the game page there's a big green button. You tap it the instant you see the matching moment on TV:
 
-1. You tap it the instant you see a snap or faceoff on TV. The app notes the time.
+| Sport | Button | Matched to |
+|---|---|---|
+| Football | **Snap!** | Snaps |
+| Hockey | **Puck drop!** | Faceoffs |
+| Basketball | **Basket!** | Any basket, either team |
+| Baseball | **Pitch!** | Pitches |
+| Soccer | **Kick-off!** | The kick-off of each half |
+
+1. You tap the button. The app notes the time.
 2. It waits until ESPN has posted plays from after your tap (up to 4 minutes).
-3. It looks at snaps (or faceoffs) from the 3 minutes before your tap, and picks the one whose gap to
-   your tap is closest to your current delay.
+3. It looks at those plays from the 3 minutes before your tap, and picks the one whose gap to your
+   tap is closest to your current delay.
 4. Your delay becomes `tap time − that play's wallclock`, to the second.
 
-Each sport keeps its own delay, so a hockey channel and a football stream can differ. Two or three
-taps are enough. Hockey faceoffs can come every 20–40 seconds, so the clearest ones to tap are the
-opening faceoff of a period or the one after a goal: no other faceoff is close by to confuse it with.
+Each league keeps its own delay, so a hockey channel and a football stream can differ. Two or three
+taps are enough.
+
+- **Frequent plays** (faceoffs, baskets, pitches) can come every 20 seconds or so. The clearest ones to
+  tap have a gap before them: the first one after a stoppage, or the start of a period.
+- **Soccer** only has two plays the app can match to per match. ESPN only timestamps key events, so the
+  kick-off of each half is the one that works.
 
 ### Other ways to set it
 
@@ -151,8 +182,15 @@ teams have hand-tuned colours in `colors.py`. Pull requests that tune more teams
 | Field goal | 3 pulses shooting up like a kick | 6 s (5 s) | 4 flashes | 2 flashes |
 | Extra point | Gentle pulse | 2.5 s (2 s) | 2 flashes | – |
 | Two-point / safety | Pulse | 4 s (3 s) | 3 flashes | 2 flashes |
-| Kickoff / puck drop | Ball climbs the tree, burst, spinning stripes | 10 s | 7 flashes | – |
+| Kickoff / puck drop / tip-off / first pitch | Ball climbs the tree, burst, spinning stripes | 10 s | 7 flashes | – |
 | Hockey goal | Red goal lamp spins round, then a team-colour strobe | 15 s (10 s) | 10 flashes + sparkle | 4 flashes |
+| Soccer goal | Touchdown burst | 15 s (10 s) | 10 flashes + sparkle | 4 flashes |
+| Basketball: lead change | Field-goal pulses | 6 s (5 s) | 4 flashes | 2 flashes |
+| Basketball: run | Touchdown burst | 12 s (10 s) | 8 flashes + sparkle | 4 flashes |
+| Basketball: buzzer-beater | Touchdown burst | 15 s (12 s) | 10 flashes + sparkle | 4 flashes |
+| Baseball: run | Field-goal pulses | 6 s (5 s) | 4 flashes | 2 flashes |
+| Baseball: home run | Ball climbs the tree, then a burst | 10 s (8 s) | 10 flashes + sparkle | 4 flashes |
+| Baseball: grand slam | Touchdown burst | 15 s (12 s) | 12 flashes + sparkle | 4 flashes |
 | Win | Victory spiral with sparkles | 2 min | 12 flashes + sparkle | – |
 | Loss | Fade out | 8 s | Dim slowly | – |
 
@@ -162,7 +200,7 @@ teams have hand-tuned colours in `colors.py`. Pull requests that tune more teams
 
 Between games, pick one of 24 ambient themes (holiday ones for now), or shuffle them every few minutes.
 A game takes over when it starts, and the theme comes back afterwards. Themes run on addressable
-lights only; Hue lights are left alone between games.
+lights only; Hue and Govee lights are left alone between games.
 
 <br clear="right">
 
@@ -177,10 +215,12 @@ properly.
 | **Twinkly** | Logs in to the local API, switches to realtime mode, streams frames over UDP port 7777 (protocol v1, v2 or v3 depending on firmware; RGB or RGBW) | The mode it was in (movie, playlist, effect, off ...) |
 | **WLED** | Realtime UDP on port 21324 (DNRGB, or DRGBW for RGBW strips). Each packet says "go back to normal after 2 s without data", so a crash never leaves the strip stuck | On/off and brightness |
 | **Philips Hue** | Bridge CLIP v2 API. Each light gets a role: **team colours** (gradients on gradient lights, flashes and sparkle on scores) or **flash on scores** (left alone except a quick flash if it's on) | On/off, brightness, colour or colour temperature, gradient and effect of each team light; flash lights are restored right after each flash |
+| **Nanoleaf** (Shapes, Canvas, Elements, Lines, Light Panels) | Local OpenAPI: switches to external control and streams frames over UDP port 60222, one colour per panel; panel positions give the layout | On/off, brightness and the selected effect |
+| **Govee** (LAN Control) | JSON commands over UDP: scan on 4001, replies on 4002, commands to 4003. One colour per device, with the same **team colours** / **flash on scores** roles as Hue | On/off, brightness and colour or colour temperature |
 | **Preview** | Drawn in the web page | Nothing to restore |
 
-Twinkly and WLED get frames at 20 per second. Hue gets a handful of commands per effect, because
-bridges are rate-limited.
+Twinkly, WLED and Nanoleaf get frames at 20 per second. Hue and Govee get a handful of commands per
+effect, because they're rate-limited.
 
 ## Setup
 
@@ -194,13 +234,20 @@ bridges are rate-limited.
 
 1. **Lights.** The app scans your network:
    - Twinkly devices answer a UDP broadcast on port 5555.
-   - WLED and Hue bridges are found with mDNS (`_wled._tcp`, `_hue._tcp`).
+   - WLED, Nanoleaf and Hue bridges are found with mDNS (`_wled._tcp`, `_nanoleafapi._tcp`, `_hue._tcp`).
+   - Govee devices answer a multicast scan. This only works once **LAN Control** is switched on for
+     the device in the Govee app.
    - Hue bridges are also looked up through Philips' `discovery.meethue.com`, which works even when
      the bridge is on another subnet.
 
-   Anything not found can be added by IP. For a Hue bridge, press its link button and tap **Pair**;
-   then give each light a role. **Test** and **Blink** show you which light is which.
-2. **Teams.** Pick any mix of NFL and NHL teams; the order sets priority.
+   Anything not found can be added by IP. Some devices need pairing:
+   - **Hue bridge:** press its link button, then tap **Pair**.
+   - **Nanoleaf:** hold the power button for 5–7 seconds until the lights flash, then tap **Pair**.
+
+   Then give each Hue light and each Govee device a role. **Test** and **Blink** show you which light is
+   which.
+2. **Teams.** Pick a league from the list, then tap teams; there's a search box for big leagues like
+   college football. You can mix leagues; the order sets priority.
 3. **TV delay.** Pick how you watch.
 
 Everything is saved as you go; reopen **Settings** any time.
@@ -216,9 +263,9 @@ you can try everything without any lights.
 ## Your data
 
 - Everything lives in `data/` (or `$GAMEDAYLIGHTS_DATA`):
-  - `config.json`: your choices, including the Hue app key. Written readable only by you.
+  - `config.json`: your choices, including the Hue and Nanoleaf keys. Written readable only by you.
   - `state.json`: learned delays and lights saved mid-game.
-- The browser never receives the Hue key.
+- The browser never receives those keys.
 - The web page has **no login**. Run it on your home network, not exposed to the internet.
 - The only outside services contacted are ESPN (scores, team logos) and Philips' bridge lookup during
   setup.
@@ -229,16 +276,28 @@ you can try everything without any lights.
   without notice.
 - Scores reach ESPN some seconds after the real play. If your TV delay is shorter than that (antenna,
   sometimes cable), a score can't fire *before* you see it; it fires as soon as ESPN has it.
-- The hockey timing model is the same one that was tuned on football. It's expected to carry over, but
-  it hasn't had a full season of real games yet. Reports are welcome.
+- The timing model was tuned on real NFL games. Every other league uses the same model and has been
+  checked against ESPN's recorded data, but not yet against a live broadcast. In particular:
+  - **Baseball home runs:** recognising one as it happens depends on ESPN's last-play text. Otherwise
+    it may show as a plain run.
+  - **Basketball buzzer-beaters:** these rely on catching the clock at zero in the same poll.
+  - **Soccer:** calibration has only two kick-offs per match to match against.
+
+  Reports are welcome.
+- Govee and Nanoleaf support follows their published local APIs but hasn't been tried on every model.
+  Govee shows one colour per device (no per-segment control).
+- Govee needs UDP port 4002 free on the machine running GamedayLights.
 - Discovery uses broadcast and multicast, which only reach your own network segment. In Docker that
   needs `network_mode: host`.
 
 ## Extending it
 
 **A new league** is a subclass of `League` in `gamedaylights/leagues/__init__.py`. It needs:
-- the ESPN path (e.g. `basketball/nba`);
-- `classify()`: what a score change means;
+- the ESPN path (e.g. `basketball/wnba`);
+- `classify()`: what a score change means. Or, for anything more than "each score is an event",
+  `detect(prev, game, memo)`. That returns `(side, kind, delta)` events and has a per-game `memo` for
+  running state; it's how basketball finds lead changes and runs. `refine(kind, play, delta)` can
+  upgrade an event once its play-by-play arrives (how baseball spots home runs);
 - an `events` table: which effect each event plays;
 - `after_play`: when each kind of score becomes visible on TV;
 - `is_tap_play()`: which plays a calibration tap should match.
