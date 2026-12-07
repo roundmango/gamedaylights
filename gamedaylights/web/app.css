@@ -86,3 +86,4 @@ a.button.go{color:var(--goText)}
 h1 a.iconbtn{width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center;color:var(--muted)}
 h1 a.iconbtn:hover{color:var(--text)}
 h1 a.editonly{display:none}.edit h1 a.editonly{display:flex}
+button.on small,.go small{color:#6b4a12}
