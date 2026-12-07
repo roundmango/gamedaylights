@@ -217,10 +217,11 @@ properly.
 | **Philips Hue** | Bridge CLIP v2 API. Each light gets a role: **team colours** (gradients on gradient lights, flashes and sparkle on scores) or **flash on scores** (left alone except a quick flash if it's on) | On/off, brightness, colour or colour temperature, gradient and effect of each team light; flash lights are restored right after each flash |
 | **Nanoleaf** (Shapes, Canvas, Elements, Lines, Light Panels) | Local OpenAPI: switches to external control and streams frames over UDP port 60222, one colour per panel; panel positions give the layout | On/off, brightness and the selected effect |
 | **Govee** (LAN Control) | JSON commands over UDP: scan on 4001, replies on 4002, commands to 4003. One colour per device, with the same **team colours** / **flash on scores** roles as Hue | On/off, brightness and colour or colour temperature |
+| **Home Assistant** (any light it controls: Zigbee, Z-Wave, Matter ...) | REST API: `light.turn_on` / `turn_off`. In the add-on it uses the Supervisor's token; elsewhere a long-lived access token. Same **team colours** / **flash on scores** roles as Hue, with simple colour swaps and a slow pulse, since commands go through the Zigbee/Z-Wave radio | On/off, brightness and colour in the light's own colour mode (hs, xy, rgb/rgbw/rgbww or colour temperature) |
 | **Preview** | Drawn in the web page | Nothing to restore |
 
-Twinkly, WLED and Nanoleaf get frames at 20 per second. Hue and Govee get a handful of commands per
-effect, because they're rate-limited.
+Twinkly, WLED and Nanoleaf get frames at 20 per second. Hue, Govee and Home Assistant lights get a
+handful of commands per effect, because they're rate-limited.
 
 ## Setup
 
@@ -239,12 +240,14 @@ effect, because they're rate-limited.
      the device in the Govee app.
    - Hue bridges are also looked up through Philips' `discovery.meethue.com`, which works even when
      the bridge is on another subnet.
+   - Home Assistant is found with mDNS (`_home-assistant._tcp`); inside the add-on, it's the one it runs in.
 
    Anything not found can be added by IP. Some devices need pairing:
    - **Hue bridge:** press its link button, then tap **Pair**.
    - **Nanoleaf:** hold the power button for 5–7 seconds until the lights flash, then tap **Pair**.
+   - **Home Assistant** (outside the add-on): paste a long-lived access token from your HA profile.
 
-   Then give each Hue light and each Govee device a role. **Test** and **Blink** show you which light is
+   Then give each Hue light, Home Assistant light and Govee device a role. **Test** and **Blink** show you which light is
    which.
 2. **Teams.** Pick a league from the list, then tap teams; there's a search box for big leagues like
    college football. You can mix leagues; the order sets priority.

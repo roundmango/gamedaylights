@@ -13,6 +13,11 @@ Your lights celebrate when your team scores, at the moment you see it on your TV
 The add-on uses the host network so it can find your lights and stream to them. It serves its own page
 on port **8471**; make sure nothing else on the host uses that port.
 
+**Lights paired to Home Assistant** (Zigbee/ZHA, Zigbee2MQTT, Z-Wave, Matter, or any other integration):
+add **Home Assistant (this one)** in the lights step, then pick a role for each light. No token is needed
+inside the add-on. These lights get team colours and flashes rather than animations, because commands
+go through Home Assistant and the Zigbee/Z-Wave radio.
+
 Settings (including the Hue/Nanoleaf keys) are stored in the add-on's private data folder and are
 included in Home Assistant backups.
 

@@ -16,6 +16,7 @@ team-colour stripes run on your lights. Between games, pick an ambient theme.
   play-by-play, setting your TV delay to the second.
 - **Lights:**
   - Twinkly, WLED, Nanoleaf, Philips Hue (gradient lights included) and Govee (LAN Control).
+  - Any light in Home Assistant: Zigbee (ZHA or Zigbee2MQTT), Z-Wave, Matter and more.
   - An on-screen virtual tree, to try it without any hardware.
 - **Leagues:**
   - NFL, college football, NHL, NBA, MLB.
@@ -92,7 +93,9 @@ Then open `http://<that machine>:8080` on your phone and follow setup.
 
 1. **Lights:** add what the scan finds, or type an IP.
    - Pair a Hue bridge with its button, or a Nanoleaf by holding its power button.
-   - Choose which Hue and Govee lights show team colours and which just flash on scores.
+   - Choose which Hue, Govee and Home Assistant lights show team colours and which just flash on scores.
+   - Home Assistant: in the add-on it's found and works without setup; elsewhere, paste a long-lived
+     access token.
 2. **Teams:** pick teams from any mix of leagues. Order sets priority when two play at once. Under each
    team: whole game or wins only, full or 10-second win, which lights, and how you watch that team.
 3. **How you watch:** antenna, cable, live TV app or streaming sets a starting delay. Fine-tune it with a

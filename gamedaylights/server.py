@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__, colors, discovery
 from .config import DELAY_PRESETS
 from .drivers import PAIRERS, TYPES
+from .drivers import homeassistant as ha_drv
 from .drivers import hue as hue_drv
 from .effects import THEMES
 from .leagues import LEAGUES
@@ -42,8 +43,10 @@ class App:
         d = {"id": uuid.uuid4().hex[:8], "type": t, "name": body.get("name") or "", "enabled": True}
         if host:
             d["host"] = host
-        if t == "hue":
+        if t in ("hue", "homeassistant"):
             d["lights"] = {}
+        if t == "homeassistant" and host == ha_drv.SUPERVISOR:
+            d["key"] = "supervisor"   # the add-on's own token is used (it lives in the environment, not here)
         if t == "preview":
             d["leds"] = int(body.get("leds") or 200)
             d["layout"] = {"turns": 7}
@@ -203,13 +206,14 @@ def make_handler(app):
                     return self.reply({"running": app.scan["running"], "found": app.scan["found"], "at": app.scan["at"]})
                 if p in ("/api/pair", "/api/hue/pair"):
                     return self.reply(app.pairing.get(q.get("id"), {"state": "idle"}))
-                if p == "/api/hue/lights":
+                if p in ("/api/hue/lights", "/api/lights"):   # Hue bridge or Home Assistant: lights to pick roles for
                     d = app.cfg.device(q.get("id"))
                     if not d or not d.get("key"):
                         return self.reply({"error": "not paired"}, 400)
                     roles = d.get("lights") or {}
+                    drv = ha_drv if d["type"] == "homeassistant" else hue_drv
                     return self.reply({"lights": [dict(l, role=roles.get(l["id"], "none"))
-                                                  for l in hue_drv.list_lights(d["host"], d["key"])]})
+                                                  for l in drv.list_lights(d["host"], d["key"])]})
                 return self.reply({"error": "not found"}, 404)
             except Exception as e:
                 log("web error:", self.path, type(e).__name__, e)
@@ -237,7 +241,7 @@ def make_handler(app):
             elif p == "/api/probe":
                 found = discovery.probe_host(b.get("host", "").strip())
                 if not found:
-                    raise ValueError("No Twinkly, WLED, Hue bridge, Nanoleaf or Govee light answered at that address.")
+                    raise ValueError("No Twinkly, WLED, Hue bridge, Nanoleaf, Govee light or Home Assistant answered at that address.")
                 return {"device": found}
             elif p == "/api/devices/add":
                 return {"device": app.add_device(b)}
@@ -249,9 +253,22 @@ def make_handler(app):
                 e.request("test:" + str(b.get("id")))
             elif p in ("/api/pair", "/api/hue/pair"):
                 return app.start_pair(b.get("id"))
-            elif p == "/api/hue/identify":
+            elif p in ("/api/hue/identify", "/api/identify"):
                 d = cfg.device(b.get("id"))
-                hue_drv.identify(d["host"], d["key"], b.get("light"))
+                (ha_drv if d["type"] == "homeassistant" else hue_drv).identify(d["host"], d["key"], b.get("light"))
+            elif p == "/api/devices/token":   # Home Assistant outside the add-on: a long-lived access token
+                d = cfg.device(b.get("id"))
+                tok = (b.get("token") or "").strip()
+                if not d or d["type"] != "homeassistant":
+                    raise ValueError("no such Home Assistant")
+                try:
+                    ha_drv.check_token(d["host"], tok)
+                except Exception as ex:
+                    raise ValueError(f"Home Assistant didn't accept that token ({ex})")
+                with cfg.lock:
+                    d["key"] = tok
+                    cfg.save()
+                e.reload = True
             elif p == "/api/teams":
                 teams = [t for t in b.get("teams", []) if isinstance(t, str) and t.split(":", 1)[0] in LEAGUES]
                 cfg.update(teams=list(dict.fromkeys(teams)))

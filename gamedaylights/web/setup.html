@@ -7,11 +7,11 @@
 <section id=step-lights>
   <div class=card>
     <h2>Your lights</h2>
-    <div class=note>Twinkly, WLED, Philips Hue, Nanoleaf and Govee lights on your network show up here. Add the ones you want to light up on game day.</div>
+    <div class=note>Twinkly, WLED, Philips Hue, Nanoleaf and Govee lights on your network show up here, and so does Home Assistant (for Zigbee, Z-Wave and Matter lights paired to it). Add the ones you want to light up on game day.</div>
     <div id=found></div>
     <button id=rescan class=ghost>Scan again</button>
     <details style="margin-top:8px"><summary class=note>Not found? Add by IP address</summary>
-      <div class=row style="margin-top:8px"><input type=text id=manual placeholder="192.168.1.50"><button class=small id=manualadd>Add</button></div>
+      <div class=row style="margin-top:8px"><input type=text id=manual placeholder="192.168.1.50 or homeassistant.local:8123"><button class=small id=manualadd>Add</button></div>
       <div class=note style="margin-top:6px">Running in Docker? Scanning needs <code>network_mode: host</code>.</div>
     </details>
   </div>

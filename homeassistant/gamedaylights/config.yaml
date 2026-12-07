@@ -1,7 +1,7 @@
 name: GamedayLights
 version: "0.3.0"   # must match gamedaylights.__version__ (the image tag pulled from GHCR)
 slug: gamedaylights
-description: Your lights celebrate when your team scores, timed to your TV (Twinkly, WLED, Hue, Govee, Nanoleaf)
+description: Your lights celebrate when your team scores, timed to your TV (Twinkly, WLED, Hue, Govee, Nanoleaf, any Home Assistant light)
 url: https://github.com/roundmango/gamedaylights
 image: ghcr.io/roundmango/gamedaylights
 arch:
@@ -13,6 +13,8 @@ boot: auto
 init: true
 # host network: needed to discover lights (broadcast / mDNS) and to stream UDP frames to them
 host_network: true
+# lets the add-on control lights paired to Home Assistant itself (Zigbee, Z-Wave, Matter ...) with no token
+homeassistant_api: true
 ingress: true
 ingress_port: 8471
 panel_icon: mdi:string-lights

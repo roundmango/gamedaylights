@@ -4,6 +4,7 @@
   WLED     mDNS _wled._tcp
   Hue      mDNS _hue._tcp, plus the discovery.meethue.com cloud lookup
   Nanoleaf mDNS _nanoleafapi._tcp
+  Home Assistant  mDNS _home-assistant._tcp (or, inside the add-on, the one we run in)
   Govee    LAN API multicast scan (needs "LAN Control" on in the Govee app)
 
 Broadcast and multicast only reach the local network segment: in Docker this needs host networking.
@@ -14,6 +15,7 @@ import ipaddress
 import socket
 import struct
 import time
+import urllib.parse
 
 from .util import http_json, log
 
@@ -173,11 +175,16 @@ def hue(timeout=2.0):
     return list(found.values())
 
 
+def homeassistant(timeout=2.0):
+    from .drivers.homeassistant import discover
+    return discover(timeout)
+
+
 def all_devices(timeout=2.5):
     """Everything we can find, probed for details (name, LED count). Runs the scans in parallel."""
     from .drivers import PROBES
     with concurrent.futures.ThreadPoolExecutor(8) as ex:
-        scans = [ex.submit(f, timeout) for f in (twinkly, wled, hue, nanoleaf, govee)]
+        scans = [ex.submit(f, timeout) for f in (twinkly, wled, hue, nanoleaf, govee, homeassistant)]
         found = []
         for s in scans:
             try:
@@ -195,16 +202,17 @@ def _probe(probes, d):
         return dict(d, error=str(e))
 
 
-def probe_host(host, types=("twinkly", "wled", "hue", "nanoleaf", "govee")):
+def probe_host(host, types=("twinkly", "wled", "hue", "nanoleaf", "govee", "homeassistant")):
     """What is at this IP? For devices added by hand."""
     from .drivers import PROBES
+    name = urllib.parse.urlsplit(host if "//" in host else "//" + host).hostname or host   # URL / host:port
     try:
-        ipaddress.ip_address(host)
+        ipaddress.ip_address(name)
     except ValueError:
         try:
-            socket.gethostbyname(host)
+            socket.gethostbyname(name)
         except OSError:
-            raise ValueError(f"can't find {host}")
+            raise ValueError(f"can't find {name}")
     for t in types:
         try:
             return PROBES[t](host)

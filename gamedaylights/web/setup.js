@@ -18,8 +18,8 @@ async function loadStatus() {
 }
 
 // ---------- lights ----------
-const TYPE_NAMES = {twinkly: 'Twinkly', wled: 'WLED', hue: 'Hue bridge', nanoleaf: 'Nanoleaf', govee: 'Govee', preview: 'On-screen preview'};
-const SCENE_TYPES = ['hue', 'govee'];   // no per-LED test pattern for these
+const TYPE_NAMES = {twinkly: 'Twinkly', wled: 'WLED', hue: 'Hue bridge', nanoleaf: 'Nanoleaf', govee: 'Govee', homeassistant: 'Home Assistant', preview: 'On-screen preview'};
+const SCENE_TYPES = ['hue', 'govee', 'homeassistant'];   // no per-LED test pattern for these
 
 async function scan() {
   $('found').innerHTML = '<div class=note style="margin:10px 0">Looking for lights...</div>';
@@ -58,7 +58,7 @@ async function scanRender() { const r = await api('scan'); renderFound(r.found);
 $('rescan').onclick = scan;
 $('manualadd').onclick = async () => {
   const host = $('manual').value.trim(); if (!host) return;
-  try { const {device} = await api('probe', {host}); await addDevice({type: device.type, host, name: device.name}); $('manual').value = ''; }
+  try { const {device} = await api('probe', {host}); await addDevice({type: device.type, host: device.host || host, name: device.name}); $('manual').value = ''; }
   catch (e) { toast(e.message); }
 };
 $('addpreview').onclick = () => addDevice({type: 'preview'});
@@ -75,7 +75,7 @@ function renderDevices() {
     const st = devStatus[d.id];
     const el = document.createElement('div'); el.className = 'dev';
     const dot = !st ? '' : st.ok ? 'ok' : 'bad';
-    const info = st ? (st.ok ? (st.leds ? st.leds + ' LEDs' : st.type === 'hue' ? `${st.team_lights} team, ${st.flash_lights} flash light(s)` : st.type === 'govee' ? (st.role === 'flash' ? 'flashes on scores' : 'team colours') : 'connected') : (st.error || 'not connected')) : '';
+    const info = st ? (st.ok ? (st.leds ? st.leds + ' LEDs' : (st.type === 'hue' || st.type === 'homeassistant') ? `${st.team_lights} team, ${st.flash_lights} flash light(s)` : st.type === 'govee' ? (st.role === 'flash' ? 'flashes on scores' : 'team colours') : 'connected') : (st.error || 'not connected')) : '';
     el.innerHTML = `<div class=head><span class="dot ${dot}"></span><b>${esc(d.name || st?.name || TYPE_NAMES[d.type])}</b>
         ${!SCENE_TYPES.includes(d.type) ? '<button class="small test">Test</button>' : ''}<button class="small warn rm">Remove</button></div>
       <div class=note>${esc(TYPE_NAMES[d.type])}${d.host ? ' · ' + esc(d.host) : ''}${info ? ' · ' + esc(info) : ''}</div>
@@ -84,6 +84,7 @@ function renderDevices() {
     const t = el.querySelector('.test'); if (t) t.onclick = () => act('devices/test', {id: d.id});
     const body = el.querySelector('.body');
     if (d.type === 'hue') hueBody(d, body);
+    else if (d.type === 'homeassistant') haBody(d, body);
     else if (d.type === 'govee') goveeBody(d, body);
     else if (d.type === 'nanoleaf') nanoleafBody(d, body);
     else pixelBody(d, body);
@@ -145,9 +146,9 @@ function goveeBody(d, body) {
   body.querySelector('select').onchange = (e) => update(d.id, {role: e.target.value});
 }
 
-function hueBody(d, body) {
+function hueBody(d, body, intro) {
   if (!d.paired) return pairBody(d, body, 'Press the round button on top of the Hue bridge, then tap Pair (within a minute).');
-  body.innerHTML = `<div class=note style="margin:8px 0">For each light: <b>Team colours</b> = team colours during the game and effects on scores. <b>Flash on scores</b> = left alone, quick flash when your team scores (if it's on).</div><div class=lights><div class=note>Loading lights...</div></div>`;
+  body.innerHTML = `${intro || ''}<div class=note style="margin:8px 0">For each light: <b>Team colours</b> = team colours during the game and effects on scores. <b>Flash on scores</b> = left alone, quick flash when your team scores (if it's on).</div><div class=lights><div class=note>Loading lights...</div></div>`;
   const box = body.querySelector('.lights');
   const show = (lights) => {
     box.innerHTML = '';
@@ -155,10 +156,10 @@ function hueBody(d, body) {
     for (const l of lights) {
       if (l.room !== room) { room = l.room; const h = document.createElement('div'); h.className = 'note'; h.style.marginTop = '8px'; h.textContent = room || 'No room'; box.appendChild(h); }
       const row = document.createElement('div'); row.className = 'light';
-      row.innerHTML = `<span>${esc(l.name)}${l.gradient ? ' <span class=note>(gradient)</span>' : ''}</span>
+      row.innerHTML = `<span>${esc(l.name)}${l.gradient ? ' <span class=note>(gradient)</span>' : ''}${l.group ? ' <span class=note>(group)</span>' : ''}${!l.color ? ' <span class=note>(no colour)</span>' : ''}</span>
         <button class="small ghost blink">Blink</button>
         <select>${['none', 'team', 'flash'].map((r) => `<option value=${r} ${l.role === r ? 'selected' : ''} ${r !== 'none' && !l.color ? 'disabled' : ''}>${{none: 'Not used', team: 'Team colours', flash: 'Flash on scores'}[r]}</option>`).join('')}</select>`;
-      row.querySelector('.blink').onclick = () => act('hue/identify', {id: d.id, light: l.id});
+      row.querySelector('.blink').onclick = () => act('identify', {id: d.id, light: l.id});
       row.querySelector('select').onchange = (e) => {
         l.role = e.target.value;
         const roles = Object.fromEntries(lights.filter((x) => x.role !== 'none').map((x) => [x.id, x.role]));
@@ -168,7 +169,7 @@ function hueBody(d, body) {
     }
   };
   if (hueLights[d.id]) return show(hueLights[d.id]);
-  api('hue/lights?id=' + d.id).then((j) => { hueLights[d.id] = j.lights; show(j.lights); })
+  api('lights?id=' + d.id).then((j) => { hueLights[d.id] = j.lights; show(j.lights); })
     .catch((e) => (box.innerHTML = `<div class=note>Couldn't load lights: ${esc(e.message)}</div>`));
 }
 
@@ -338,3 +339,16 @@ $('finish').onclick = async () => { await api('settings', {setup_done: true}); l
     if (JSON.stringify(devStatus) !== before && !document.activeElement?.matches('input,select')) renderDevices();
   }, 4000);
 })();
+
+// Home Assistant: lights paired to HA itself (Zigbee, Z-Wave, Matter ...). In the add-on it needs nothing;
+// elsewhere a long-lived access token. Then the same role picker as Hue.
+function haBody(d, body) {
+  if (d.paired) return hueBody(d, body, `<div class=note style="margin-top:8px">Lights go through Home Assistant's radio, which is slower than lights on your network: they get team colours and flashes, not animations.</div>`);
+  body.innerHTML = `<div class=note style="margin:8px 0">In Home Assistant, open your profile (bottom left), <b>Security</b> tab, <b>Long-lived access tokens</b>, <b>Create token</b>, and paste it here.</div>
+    <div class=row><input type=password class=tok placeholder="Access token" autocomplete=off><button class="small go save">Save</button></div>`;
+  body.querySelector('.save').onclick = async () => {
+    try { await api('devices/token', {id: d.id, token: body.querySelector('.tok').value}); toast('Connected to Home Assistant'); }
+    catch (e) { return toast(e.message); }
+    await loadConfig(); renderDevices();
+  };
+}
