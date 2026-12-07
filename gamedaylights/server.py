@@ -140,7 +140,10 @@ class App:
             "delay_team": (g["abbr"] if g else dkey.split(":", 1)[-1] if dkey != "default" else ""), "feed_lag": self.state.feed_lag(lid),
             "last_score": e.status["last_score"], "ago": int(t - at) if at else None,
             "hist": [[round(t - a, 1), c, p] for a, c, p in e.status["hist"]],
-            "muted": bool(self.state["muted"]), "cal": e.status["cal_msg"], "pending_taps": len(e.status["taps"]),
+            "muted": bool(self.state["muted"]), "skipped": self.state["muted"],
+            "paused_until": self.state["paused_until"] if e.paused() else None,
+            "next_game": {k: (e.status.get("next_game") or {}).get(k) for k in ("id", "abbr", "opp_abbr", "start")}
+                         if e.status.get("next_game") else None, "cal": e.status["cal_msg"], "pending_taps": len(e.status["taps"]),
             "tap_label": lg.tap_label, "tap_help": lg.tap_help, "period_label": lg.period_label,
             "periods": lg.periods, "has_clock": lg.has_clock, "clock_up": lg.clock_up,
             "theme": cfg["theme"], "theme_now": e.status["theme_now"], "themes": THEMES,
@@ -304,8 +307,11 @@ def make_handler(app):
             elif p == "/api/play":
                 if b.get("league") in LEAGUES:
                     e.request(f"play:{b['league']}:{b.get('kind')}")
-            elif p in ("/api/mute", "/api/unmute", "/api/stop", "/api/demo"):
+            elif p in ("/api/mute", "/api/unmute", "/api/stop", "/api/demo", "/api/skip", "/api/resume"):
                 e.request(p[5:])
+            elif p == "/api/pause":   # {"hours": 24} or {"hours": null} = until resumed
+                h = b.get("hours")
+                e.request("pause:" + ("-1" if h in (None, "", -1) else str(float(h) * 3600)))
             else:
                 raise ValueError("unknown action")
 

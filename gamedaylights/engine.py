@@ -153,7 +153,18 @@ class Engine:
                 log(f"{lid} scoreboard error:", e)
         return games
 
+    def paused(self):
+        """Paused from the phone (away from home): no game lights, no themes. Clears itself when it runs out."""
+        p = self.state["paused_until"]
+        if p and p != -1 and time.time() > p:
+            self.state.update(paused_until=None)
+            log("pause over: lights back on")
+            return False
+        return bool(p)
+
     def pick(self, games, now, current):
+        if self.paused():
+            return None
         if current:
             same = [g for g in games if g["id"] == current]
             if same:
@@ -268,6 +279,21 @@ class Engine:
                     log("lights off for this game (from phone)")
                 elif r == "unmute":
                     self.state.update(muted=None); next_poll = 0
+                elif r == "skip":   # skip the next game (or the one on now) without waiting for it to start
+                    nxt = game_id or (self.status.get("next_game") or {}).get("id")
+                    if nxt:
+                        self.state.update(muted=nxt)
+                        log(f"skipping game {nxt} (from phone)")
+                        if game_id:
+                            queue.clear(); self.release(); game_id, win_until, self.status["game"] = None, 0, None
+                elif r.startswith("pause:"):
+                    secs = float(r[6:] or -1)
+                    self.state.update(paused_until=-1 if secs < 0 else time.time() + secs)
+                    queue.clear(); self.release(); game_id, win_until, self.status["game"] = None, 0, None
+                    log("paused from phone " + ("until resumed" if secs < 0 else f"for {secs / 3600:.0f} h"))
+                elif r == "resume":
+                    self.state.update(paused_until=None); next_poll = 0
+                    log("resumed from phone")
                 elif r == "stop":
                     log("animation stopped from phone")
                 elif r == "demo":
@@ -305,6 +331,8 @@ class Engine:
                 in_play = game_id and self.status["game"] and self.status["game"]["state"] == "in"
                 next_poll = now + (POLL_LIVE if in_play else POLL_IDLE)
                 games = self.scoreboard()
+                ahead = sorted((x for x in games if x["state"] in ("pre", "in")), key=lambda x: (x["start"], x["rank"]))
+                self.status["next_game"] = ahead[0] if ahead else None
                 g = self.pick(games, now, game_id)
                 cur = self.status["game"]
                 if game_id and cur and cur["team"] not in self.wanted():
@@ -454,7 +482,7 @@ class Engine:
     def theme_tick(self):
         """Outside games: keep the chosen theme running on the pixel devices. False when no theme is on."""
         th = self.cfg["theme"]
-        if not th or not self.shows:
+        if not th or not self.shows or self.paused():
             if self.theme["on"]:
                 self.release()
             return False

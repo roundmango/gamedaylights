@@ -46,7 +46,8 @@ TEAM_DEFAULTS = {
 DEFAULT_STATE = {
     "feed_lag": {},     # league -> seconds the ESPN scoreboard trails the real play
     "snap_cal_at": {},  # league -> when the delay was last set by a snap / puck-drop tap
-    "muted": None,      # game id switched off from the phone
+    "muted": None,      # game id switched off from the phone ("skip this game")
+    "paused_until": None,   # pause everything (away from home): epoch seconds, or -1 until resumed
     "saved": {},        # device id -> how it was before we took it over
 }
 

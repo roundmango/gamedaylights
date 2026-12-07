@@ -70,8 +70,7 @@ async function load() {
   if (S.cal) $('cal').textContent = S.cal; else $('cal').textContent = S.tap_help;
   $('last').textContent = S.last_score ? `Last score ${S.last_score}, ${S.ago}s ago on the live feed. Tap the green button when you see it on TV.`
     : 'Tap the green button the moment a score happens on your TV.';
-  $('mute').textContent = S.muted ? 'Lights back on for this game' : 'Lights off for this game';
-  $('mute').onclick = () => act(S.muted ? 'unmute' : 'mute').then(load);
+  renderAway();
 
   await loadTeamInfo(S.teams);
   $('myteams').innerHTML = S.teams.length ? S.teams.map((k, i) => {
@@ -115,3 +114,35 @@ async function load() {
 setInterval(draw, 200);
 load(); setInterval(load, 3000);
 setInterval(() => drawPreview($('preview')), 100);
+
+// Away from home / not watching: skip a game, or pause everything (no game lights, no themes) for a while.
+const when = (t) => new Date(t * 1000).toLocaleString([], Object.assign({weekday: 'short', hour: 'numeric', minute: '2-digit'},
+  t * 1000 - Date.now() > 6 * 86400e3 ? {month: 'short', day: 'numeric'} : {}));   // a date when it's more than a week off
+let pauseOpen = false;
+function renderAway() {
+  const msg = $('awaymsg'), box = $('awaybtns');
+  const g = S.next_game, btn = (label, fn, cls = '') => {
+    const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
+    b.onclick = () => fn().then(load); return b;
+  };
+  box.innerHTML = '';
+  if (S.paused_until) {
+    msg.innerHTML = S.paused_until === -1 ? '<b>Paused.</b> No game lights or themes until you turn them back on.'
+      : `<b>Paused until ${esc(when(S.paused_until))}.</b> No game lights or themes until then.`;
+    pauseOpen = false;
+    box.appendChild(btn('Turn back on', () => act('resume'), 'go'));
+    return;
+  }
+  const skipping = g && S.skipped === g.id;
+  msg.innerHTML = skipping ? `<b>Skipping ${esc(g.abbr)} vs ${esc(g.opp_abbr)}</b> (${esc(when(g.start))}).`
+    : g ? `Next: ${esc(g.abbr)} vs ${esc(g.opp_abbr)}, ${esc(when(g.start))}.` : 'Game lights are on.';
+  if (skipping) box.appendChild(btn('Light up this game after all', () => act('unmute'), 'go'));
+  else if (g) box.appendChild(btn(S.game ? 'Lights off for this game' : 'Skip this game', () => act('skip'), 'warn'));
+  const d = document.createElement('details'); d.className = 'pause'; d.open = pauseOpen;
+  d.ontoggle = () => (pauseOpen = d.open);   // the page refreshes every few seconds: keep it open
+  d.innerHTML = '<summary>Away? Pause everything</summary><div class=grid2></div>';
+  for (const [label, hours] of [['1 day', 24], ['3 days', 72], ['1 week', 168], ['Until I turn it back on', null]]) {
+    d.querySelector('.grid2').appendChild(btn(label, () => api('pause', {hours})));
+  }
+  box.appendChild(d);
+}

@@ -131,6 +131,26 @@ class TestTeamSettings(unittest.TestCase):
         script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (1.0, "post", 1, 1, True, True)]
         _, played, _ = self.run_game(cfg, state, script, secs=8)
         self.assertEqual([k for _, k in played][-1:], ["win"], played)
+    def test_skip_next_game_and_pause(self):
+        cfg, state = self.setup_cfg()
+        script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (1.5, "in", 7, 0, False),
+                  (2.5, "post", 7, 0, True)]
+        state.update(muted="g1")            # skipped from the phone before it started
+        e, played, _ = self.run_game(cfg, state, script, secs=4)
+        self.assertEqual(played, [])
+        self.assertFalse(any(d.active for d in e.devices))
+
+    def test_pause_runs_out(self):
+        cfg, state = self.setup_cfg()
+        e = eng.Engine(cfg, state)
+        state.update(paused_until=-1)
+        self.assertTrue(e.paused())
+        state.update(paused_until=time.time() - 1)   # a 1-day pause that has ended
+        self.assertFalse(e.paused())
+        self.assertIsNone(state["paused_until"])
+        state.update(paused_until=-1)                 # paused: a live game is ignored
+        self.assertIsNone(e.pick([{"id": "x", "state": "in", "rank": 0, "start": 0}], time.time(), None))
+
 
 if __name__ == "__main__":
     unittest.main()
