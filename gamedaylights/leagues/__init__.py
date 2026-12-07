@@ -205,7 +205,15 @@ class Soccer(League):
 
 
 SOCCER = [("eng.1", "Premier League"), ("usa.1", "MLS"), ("esp.1", "LaLiga"), ("ger.1", "Bundesliga"),
-          ("ita.1", "Serie A"), ("fra.1", "Ligue 1"), ("uefa.champions", "Champions League"), ("usa.nwsl", "NWSL")]
+          ("ita.1", "Serie A"), ("fra.1", "Ligue 1"), ("ned.1", "Eredivisie"), ("por.1", "Primeira Liga"),
+          ("sco.1", "Scottish Premiership"), ("bel.1", "Belgian Pro League"), ("tur.1", "Süper Lig"),
+          ("eng.2", "Championship"), ("mex.1", "Liga MX"), ("bra.1", "Brasileirão"), ("arg.1", "Liga Profesional (Argentina)"),
+          ("uefa.champions", "Champions League"), ("uefa.europa", "Europa League"),
+          ("uefa.europa.conf", "Conference League"), ("usa.nwsl", "NWSL")]
+
+# Cups: a team's cup games are separate picks (e.g. "eng.fa:ARS" as well as "eng.1:ARS").
+CUPS = [("eng.fa", "FA Cup"), ("eng.league_cup", "Carabao Cup"), ("esp.copa_del_rey", "Copa del Rey"),
+        ("ger.dfb_pokal", "DFB-Pokal"), ("usa.open", "U.S. Open Cup")]
 
 # National teams. Men's and women's sides are separate teams ("fifa.world:USA" vs "fifa.wwc:USA"), so pick
 # your country in each competition you want.
@@ -220,6 +228,7 @@ INTERNATIONAL = [("fifa.world", "World Cup"), ("fifa.wwc", "Women's World Cup"),
                  ("fifa.friendly", "Friendlies (men)"), ("fifa.friendly.w", "Friendlies (women)")]
 
 LEAGUES = {l.id: l for l in [NFL(), NCAAF(), NHL(), NBA(), WNBA(), MLB()] + [Soccer(c, n) for c, n in SOCCER]
+           + [Soccer(c, n, "Soccer cups") for c, n in CUPS]
            + [Soccer(c, n, "International soccer") for c, n in INTERNATIONAL]}
 
 

@@ -4,6 +4,9 @@ Downloads and Docker tags for each version are on the [releases page](https://gi
 
 ## Unreleased
 
+- **More soccer:** Eredivisie, Primeira Liga, Scottish Premiership, Belgian Pro League, Süper Lig,
+  Championship, Liga MX, Brasileirão, Argentina's Liga Profesional, Europa League, Conference League, and
+  cups (FA Cup, Carabao Cup, Copa del Rey, DFB-Pokal, U.S. Open Cup).
 - **WNBA**, with the same basketball rules as the NBA: lead changes, big runs and buzzer-beaters, not every
   basket.
 - **Skip a game or pause everything** from the phone page, for when you're away or not watching: skip the

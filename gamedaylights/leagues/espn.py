@@ -2,6 +2,7 @@
 
 It can change without notice; everything here fails soft (no game found) rather than crashing.
 """
+import collections
 import datetime
 import threading
 
@@ -47,6 +48,15 @@ class League:
 
     def __init__(self):
         self._teams, self._lock = None, threading.Lock()
+        self._clash = set()   # abbreviations two teams share in this league (Dundee / Dundee United: "DUN")
+
+    def key(self, t):
+        """Team key, e.g. "nfl:SEA". Where two teams share an abbreviation, both get their ESPN id added
+        ("sco.1:DUN-1234"), so every other team keeps the plain key it always had."""
+        v = str(t.get(self.key_field) or t.get("id"))
+        if self.key_field == "abbreviation" and v in self._clash:
+            v = f"{v}-{t.get('id')}"
+        return f"{self.id}:{v}"
 
     # ---- what a score change means ----
     def classify(self, delta):
@@ -99,10 +109,12 @@ class League:
         with self._lock:
             if self._teams is None:
                 d = http_json(self.url("teams", self.teams_query), timeout=15)
+                raw = [x["team"] for x in d["sports"][0]["leagues"][0]["teams"]]
+                seen = collections.Counter(t.get(self.key_field) for t in raw)
+                self._clash = {str(v) for v, n in seen.items() if n > 1}
                 out = []
-                for x in d["sports"][0]["leagues"][0]["teams"]:
-                    t = x["team"]
-                    key = f"{self.id}:{t[self.key_field]}"
+                for t in raw:
+                    key = self.key(t)
                     colors.learn(key, t.get("color"), t.get("alternateColor"))
                     out.append({"key": key, "abbr": t.get("abbreviation", ""), "name": t["displayName"],
                                 "logo": (t.get("logos") or [{}])[0].get("href", ""), "id": str(t.get("id")),
@@ -112,11 +124,15 @@ class League:
 
     def scoreboard(self, wanted):
         """Games involving any team key in `wanted` (priority list). One entry per (game, our team)."""
+        try:   # so teams with a shared abbreviation get the same keys here as on the teams list
+            self.teams()
+        except Exception:
+            pass
         d = http_json(self.url("scoreboard", self.scoreboard_query), timeout=10)
         games = []
         for e in d.get("events", []):
             c = e["competitions"][0]
-            comp = {f"{self.id}:{t['team'][self.key_field]}": t for t in c["competitors"]}
+            comp = {self.key(t["team"]): t for t in c["competitors"]}
             for key in wanted:
                 if key not in comp:
                     continue

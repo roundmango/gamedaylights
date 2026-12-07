@@ -158,5 +158,26 @@ def play_script(lg, seconds=7.8):   # full time + 5 s before the final effect
     return played
 
 
+class TestKeyClash(unittest.TestCase):
+    def test_shared_abbreviation_gets_unique_keys(self):
+        from unittest import mock
+        from gamedaylights.leagues import Soccer
+        from gamedaylights.leagues import espn
+        teams = {"sports": [{"leagues": [{"teams": [
+            {"team": {"id": "261", "abbreviation": "DUN", "displayName": "Dundee"}},
+            {"team": {"id": "264", "abbreviation": "DUN", "displayName": "Dundee United"}},
+            {"team": {"id": "256", "abbreviation": "CEL", "displayName": "Celtic"}}]}]}]}
+        board = {"events": [{"id": "e1", "date": "2026-12-07T15:00Z", "competitions": [{
+            "status": {"type": {"state": "in"}, "period": 1}, "competitors": [
+                {"score": "1", "team": {"id": "264", "abbreviation": "DUN"}},
+                {"score": "0", "team": {"id": "256", "abbreviation": "CEL"}}]}]}]}
+        lg = Soccer("sco.1", "Scottish Premiership")
+        with mock.patch.object(espn, "http_json", side_effect=lambda url, **k: teams if "/teams" in url else board):
+            keys = [t["key"] for t in lg.teams()]
+            self.assertEqual(sorted(keys), ["sco.1:CEL", "sco.1:DUN-261", "sco.1:DUN-264"])
+            g = lg.scoreboard(["sco.1:DUN-264"])
+        self.assertEqual((g[0]["team"], g[0]["opp"], g[0]["us"]), ("sco.1:DUN-264", "sco.1:CEL", 1))
+
+
 if __name__ == "__main__":
     unittest.main()

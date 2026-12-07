@@ -24,7 +24,10 @@ team-colour stripes run on your lights. Between games, pick an ambient theme.
   - An on-screen virtual tree, to try it without any hardware.
 - **Leagues:**
   - NFL, college football, NHL, NBA, WNBA, MLB.
-  - Soccer: Premier League, MLS, NWSL, LaLiga, Bundesliga, Serie A, Ligue 1, Champions League.
+  - Soccer: Premier League, Championship, MLS, NWSL, LaLiga, Bundesliga, Serie A, Ligue 1, Eredivisie,
+    Primeira Liga, Scottish Premiership, Belgian Pro League, Süper Lig, Liga MX, Brasileirão, Argentina's
+    Liga Profesional; Champions League, Europa League, Conference League; FA Cup, Carabao Cup, Copa del Rey,
+    DFB-Pokal, U.S. Open Cup.
   - International soccer: men's and women's World Cups and qualifying, Euros, Copa América, Gold Cup,
     Nations Leagues, Olympics and friendlies. Penalty-shootout wins count as wins.
 - **Each sport celebrates its own way:**
