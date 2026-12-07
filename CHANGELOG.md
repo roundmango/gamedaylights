@@ -2,7 +2,7 @@
 
 Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
 
-## Unreleased: New logo and a nicer game page
+## 0.5.0: New logo and a nicer game page
 
 - **New logo**: lights draped over a TV that's celebrating. Used for the browser tab, the page header,
   the desktop apps' icons and the Home Assistant add-on.

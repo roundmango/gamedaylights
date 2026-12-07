@@ -10,7 +10,9 @@
   <img src="docs/images/themes.gif" width="250" alt="Between-game themes">
 </p>
 
-> **New in 0.4.1:** WNBA, Eredivisie and a dozen more soccer leagues and cups; skip a game or pause
+> **New in 0.5.0:** a new logo, a restyled game page with a live scoreboard, and add it to your phone's
+> home screen like an app.
+> **0.4.1:** WNBA, Eredivisie and a dozen more soccer leagues and cups; skip a game or pause
 > everything when you're away.
 > **0.4.0:** works with any light in Home Assistant (Zigbee, Z-Wave, Matter), no Hue bridge needed.
 > **0.3.0:** per-team settings (wins only, which lights, own TV delay) and international soccer.
