@@ -129,9 +129,12 @@ class App:
         lid = g["league"] if g else (cfg["teams"][0].split(":", 1)[0] if cfg["teams"] else "nfl")
         lg = LEAGUES.get(lid, LEAGUES["nfl"])
         at = e.status["last_score_at"]
+        # the delay shown/changed on the game page: the playing team's, else your first team's
+        dkey = g["team"] if g else (cfg["teams"][0] if cfg["teams"] else "default")
         return {
             "version": __version__, "setup_done": cfg["setup_done"],
-            "game": g, "league": lid, "delay": cfg.delay(lid), "feed_lag": self.state.feed_lag(lid),
+            "game": g, "league": lid, "delay": cfg.delay(dkey), "delay_key": dkey,
+            "delay_team": (g["abbr"] if g else dkey.split(":", 1)[-1] if dkey != "default" else ""), "feed_lag": self.state.feed_lag(lid),
             "last_score": e.status["last_score"], "ago": int(t - at) if at else None,
             "hist": [[round(t - a, 1), c, p] for a, c, p in e.status["hist"]],
             "muted": bool(self.state["muted"]), "cal": e.status["cal_msg"], "pending_taps": len(e.status["taps"]),
@@ -261,7 +264,13 @@ def make_handler(app):
                 if b.get("delay_preset") in DELAY_PRESETS:
                     cfg.apply_preset(b["delay_preset"])
             elif p == "/api/delay":
-                cfg.set_delay(b.get("league") or "default", b["v"])
+                cfg.set_delay(b.get("key") or b.get("league") or "default", b["v"])
+            elif p == "/api/team":   # per-team settings: mode, devices, watch, win
+                key = b.get("key")
+                if key not in cfg["teams"]:
+                    raise ValueError("not one of your teams")
+                fields = {k: b[k] for k in ("mode", "devices", "watch", "win") if k in b}
+                return {"team": cfg.set_team(key, **fields)}
             elif p == "/api/tap":
                 return {"msg": e.tap()}
             elif p == "/api/saw":

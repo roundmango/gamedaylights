@@ -397,5 +397,6 @@ class Effect:
 
 COMMON = {
     "win": Effect("victory", 120, hue=12, sparkle=True, label="Win"),
+    "win_short": Effect("victory", 10, hue=6, sparkle=True, label="Win"),
     "loss": Effect("fade", 8, hue=0, label="Loss"),
 }

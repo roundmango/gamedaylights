@@ -132,6 +132,8 @@ class League:
                     "clock": st.get("shortDetail", ""), "clock_s": float(c["status"].get("clock") or 0),
                     "period": int(c["status"].get("period") or 0),
                     "us": int(comp[key].get("score") or 0), "them": int(opp.get("score") or 0),
+                    # who won, when ESPN says (a cup tie level after extra time is won on penalties)
+                    "won": comp[key].get("winner") if st.get("completed") else None,
                     # live games: the latest play, straight away (baseball uses it to spot home runs)
                     "last_play": ((c.get("situation") or {}).get("lastPlay") or {}).get("text", ""),
                 })

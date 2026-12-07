@@ -19,12 +19,17 @@ team-colour stripes run on your lights. Between games, pick an ambient theme.
   - An on-screen virtual tree, to try it without any hardware.
 - **Leagues:**
   - NFL, college football, NHL, NBA, MLB.
-  - Soccer: Premier League, MLS, LaLiga, Bundesliga, Serie A, Ligue 1, Champions League.
+  - Soccer: Premier League, MLS, NWSL, LaLiga, Bundesliga, Serie A, Ligue 1, Champions League.
+  - International soccer: men's and women's World Cups and qualifying, Euros, Copa América, Gold Cup,
+    Nations Leagues, Olympics and friendlies. Penalty-shootout wins count as wins.
 - **Each sport celebrates its own way:**
   - Football: touchdowns and field goals.
   - Hockey: the goal lamp.
   - Basketball: lead changes, big runs and buzzer-beaters (not every basket).
   - Baseball: runs, home runs and grand slams.
+- **Set per team:** the whole game for one team, just a short win celebration for another; which lights
+  each team uses; and a different TV delay for teams you watch differently (antenna for one, a stream
+  for another).
 - **Puts everything back:** every light returns exactly to how it was after the game, even after a
   restart.
 - **Simple to run:** set up from your phone.
@@ -88,7 +93,8 @@ Then open `http://<that machine>:8080` on your phone and follow setup.
 1. **Lights:** add what the scan finds, or type an IP.
    - Pair a Hue bridge with its button, or a Nanoleaf by holding its power button.
    - Choose which Hue and Govee lights show team colours and which just flash on scores.
-2. **Teams:** pick teams from any mix of leagues. Order sets priority when two play at once.
+2. **Teams:** pick teams from any mix of leagues. Order sets priority when two play at once. Under each
+   team: whole game or wins only, full or 10-second win, which lights, and how you watch that team.
 3. **How you watch:** antenna, cable, live TV app or streaming sets a starting delay. Fine-tune it with a
    couple of taps during your first game (**Snap!**, **Puck drop!**, **Basket!**, **Pitch!** or
    **Kick-off!**).

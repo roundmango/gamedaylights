@@ -68,9 +68,10 @@ class Engine:
         except Exception as e:
             log(f"device error ({getattr(fn, '__qualname__', fn)}): {type(e).__name__}: {e}")
 
-    def take_over(self, pixels=True, scenes=True):
+    def take_over(self, pixels=True, scenes=True, ids=None):
+        """ids: only these device ids (the lights picked for a team); None = all."""
         for d in (self.pixels if pixels else []) + (self.scenes if scenes else []):
-            if d.ok and not d.active:
+            if d.ok and not d.active and (ids is None or d.id in ids):
                 self.safe(d.take_over)
 
     def release(self, pixels=True, scenes=True):
@@ -168,6 +169,7 @@ class Engine:
         if not taps:
             return
         lg = LEAGUES[game["league"]]
+        team = game["team"]
         now = time.time()
         try:
             ps = [p for p in lg.plays(game["id"]) if lg.is_tap_play(p)]
@@ -175,7 +177,7 @@ class Engine:
             log("tap matching: play-by-play unavailable:", e)
             return
         newest = ps[-1].t if ps else 0
-        delay = self.cfg.delay(lg.id)
+        delay = self.cfg.delay(team)
         for tap in list(taps):
             # wait until the feed has plays after the tap (so the one you saw is posted), max 4 minutes
             if newest < tap and now - tap < 240:
@@ -189,9 +191,9 @@ class Engine:
             new = round(tap - best.t)
             self.status["cal_msg"] = (f"Matched your tap to {lg.period_label}{best.period} {best.clock}: "
                                       f"{best.text[:60]}. Delay {delay:.0f}s -> {new}s.")
-            self.cfg.set_delay(lg.id, new)
+            self.cfg.set_delay(team, new)
             with self.state.lock:
-                self.state["snap_cal_at"][lg.id] = time.time()
+                self.state["snap_cal_at"][team] = time.time()
                 self.state.save()
             delay = float(new)
             log("tap calibration:", self.status["cal_msg"])
@@ -210,18 +212,18 @@ class Engine:
         at = self.status["last_score_at"]
         if not (g and at and time.time() - at < 300):
             return "No score on the live feed in the last 5 minutes. Tap this right after a score."
-        lid = g["league"]
+        lid, team = g["league"], g["team"]
         seen = time.time() - at   # the TV showed it this long after the scoreboard did
-        delay = self.cfg.delay(lid)
+        delay = self.cfg.delay(team)
         with self.state.lock:
-            if time.time() - self.state["snap_cal_at"].get(lid, 0) < 6 * 3600:   # delay is tap-calibrated: fix the lag
+            if time.time() - self.state["snap_cal_at"].get(team, 0) < 6 * 3600:   # delay is tap-calibrated: fix the lag
                 self.state["feed_lag"][lid] = round(max(0.0, min(40.0, delay - seen)), 1)
                 self.state.save()
                 msg = (f"Thanks. ESPN's scoreboard runs about {self.state['feed_lag'][lid]:.0f}s behind the real play; "
                        f"scores now allow for that. TV delay stays {delay:.0f}s.")
             else:
-                self.cfg.set_delay(lid, round(seen + self.state.feed_lag(lid)))
-                msg = f"Delay set to {self.cfg.delay(lid):.0f} seconds."
+                self.cfg.set_delay(team, round(seen + self.state.feed_lag(lid)))
+                msg = f"Delay for {g['abbr'] or 'this team'} set to {self.cfg.delay(team):.0f} seconds."
         log("saw button:", msg)
         return msg
 
@@ -243,15 +245,16 @@ class Engine:
         log(f"ready: {len(self.devices)} device(s), watching {', '.join(self.wanted()) or 'no teams yet'}")
         queue, game_id, win_until, finished = [], None, 0, False
         prev_g, memo, home, opp_pal, league = None, {}, None, None, None
+        mode, win_kind, ids = "all", "win", None   # this game's team settings (see config.TEAM_DEFAULTS)
         pending, used_plays, next_pbp = [], set(), 0
         last_state, next_poll = None, 0
         while True:
             now = time.time()
             if self.reload:
                 self.load_devices()
-                if game_id:
+                if game_id and mode == "all":
                     self.use(home)
-                    self.take_over()
+                    self.take_over(ids=ids)
                     for d in self.scenes:
                         self.safe(d.team, home)
             self.retry_failed()
@@ -322,12 +325,18 @@ class Engine:
                     except Exception:
                         pass
                     home, opp_pal = colors.palette(g["team"]), colors.palette(g["opp"])
+                    ts = self.cfg.team(g["team"])
+                    mode, ids = ts["mode"], (set(ts["devices"]) if ts["devices"] else None)
+                    win_kind = "win_short" if ts["win"] == "short" else "win"
                     self.use(home)
-                    log(f"game day: {g['team']} vs {g['opp']}, lights on")
-                    self.release(scenes=False)   # stop any theme first so the saved state is the real one
-                    self.take_over()
-                    for d in self.scenes:
-                        self.safe(d.team, home)
+                    if mode == "wins":
+                        log(f"game day: {g['team']} vs {g['opp']} (lights only if they win)")
+                    else:
+                        log(f"game day: {g['team']} vs {g['opp']}, lights on")
+                        self.release(scenes=False)   # stop any theme first so the saved state is the real one
+                        self.take_over(ids=ids)
+                        for d in self.scenes:
+                            self.safe(d.team, home)
                 if g and g["id"] == game_id:
                     self.status["game"] = g
                     lid = league.id
@@ -335,8 +344,8 @@ class Engine:
                     if g["state"] == "in" and league.has_clock:
                         self.status["hist"] = [h for h in self.status["hist"] if now - h[0] < 300] + \
                                               [(now, g["clock_s"], g["period"])]
-                    delay, lag = self.cfg.delay(lid), self.state.feed_lag(lid)
-                    if last_state == "pre" and g["state"] == "in":   # kickoff / puck drop
+                    delay, lag = self.cfg.delay(g["team"]), self.state.feed_lag(lid)
+                    if last_state == "pre" and g["state"] == "in" and mode == "all":   # kickoff / puck drop
                         when = now - lag + delay
                         log(f"{league.start_kind}, showing it in {when - now:.0f}s")
                         queue.append((when, league.start_kind)); queue.sort()
@@ -345,6 +354,8 @@ class Engine:
                         self.status["last_score_at"] = now
                         self.status["last_score"] = f"+{g['us'] - prev_g['us']} ({g['us']}-{g['them']})"
                     for side, k, d in league.detect(prev_g, g, memo):
+                        if mode == "wins":   # this team only gets a win celebration
+                            continue
                         if side == "them" and not self.cfg["celebrate_opp"] and g["opp"] not in self.wanted():
                             log(f"{g['opp']}: {k} ({g['us']}-{g['them']}), opponent celebrations are off")
                             continue
@@ -382,9 +393,14 @@ class Engine:
                                 pending.remove(pd)
                     if g["final"] and not finished:
                         finished = True
-                        won = g["us"] > g["them"]   # a draw fades out like a loss
+                        won = g["won"] if g.get("won") is not None else g["us"] > g["them"]   # a draw fades out like a loss
                         log(f"final {g['us']}-{g['them']}: {'WIN' if won else 'draw' if g['us'] == g['them'] else 'loss'}")
-                        queue.append((now + delay + 5, "win" if won else "loss"))
+                        if mode == "all":
+                            queue.append((now + delay + 5, win_kind if won else "loss"))
+                        elif won:
+                            queue.append((now + delay + 5, win_kind))
+                        else:   # wins-only team lost or drew: nothing to show
+                            game_id, self.status["game"] = None, None
                 elif not game_id:
                     self.status["game"] = g
 
@@ -401,12 +417,29 @@ class Engine:
                 time.sleep(1)
                 continue
 
+            # ---- game on, but this team only gets a win celebration: carry on as if idle ----
+            if mode == "wins":
+                if queue and queue[0][0] <= now:
+                    _, k = queue.pop(0)
+                    self.release()   # pause any theme so the lights are saved as they really are
+                    self.take_over(ids=ids)
+                    for d in self.scenes:
+                        self.safe(d.team, home)
+                    self.play(league, k, opp_pal if k.startswith("opp_") else home, home)
+                    self.release()
+                    if k in ("win", "win_short"):   # (anything else was a test button)
+                        game_id, self.status["game"] = None, None
+                    continue
+                if not self.theme_tick():
+                    time.sleep(max(0.0, min(1.0, next_poll - time.time(), queue[0][0] - time.time() if queue else 1.0)))
+                continue
+
             # ---- game on ----
             if queue and queue[0][0] <= now:
                 _, k = queue.pop(0)
                 theirs = k.startswith("opp_")
                 self.play(league, k, opp_pal if theirs else home, home)
-                if k == "win":   # team colours for a while after a win, unless a theme is picked
+                if k in ("win", "win_short"):   # team colours for a while after a win, unless a theme is picked
                     win_until = time.time() + (1 if self.cfg["theme"] else self.cfg["after_win_hours"] * 3600)
                 elif k == "loss":
                     self.release(); game_id, self.status["game"] = None, None
@@ -415,7 +448,7 @@ class Engine:
                 self.release(); game_id, win_until, self.status["game"] = None, 0, None
                 continue
             self.keepalive()
-            self.take_over()   # devices that came back / were added mid-game
+            self.take_over(ids=ids)   # devices that came back / were added mid-game
             self.team_frames(min(time.time() + 1, next_poll, queue[0][0] if queue else time.time() + 1))
 
     # ---------- themes ----------

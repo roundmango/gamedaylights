@@ -239,8 +239,51 @@ function renderPicked() {
     c.querySelector('.x').onclick = () => saveTeams(cfg.teams.filter((x) => x !== k));
     const up = c.querySelector('.up');
     if (up) up.onclick = () => { const a = cfg.teams.slice(); [a[i - 1], a[i]] = [a[i], a[i - 1]]; saveTeams(a); };
-    box.appendChild(c);
+    const row = document.createElement('div'); row.className = 'teamrow';
+    row.appendChild(c); row.appendChild(teamSettings(k, t));
+    box.appendChild(row);
   });
+}
+
+// Per-team settings: all game or just wins, which lights, how you watch (its own TV delay), win length.
+const TEAM_DEFAULTS = {mode: 'all', devices: null, watch: null, win: 'full'};
+function teamSettings(k, t) {
+  const ts = Object.assign({}, TEAM_DEFAULTS, (cfg.team_settings || {})[k]);
+  const det = document.createElement('details'); det.className = 'teamset';
+  const save = async (fields) => {
+    const j = await api('team', Object.assign({key: k}, fields));
+    cfg.team_settings = cfg.team_settings || {}; cfg.team_settings[k] = j.team;
+    det.querySelector('summary').textContent = summary(j.team);
+  };
+  const summary = (s) => [s.mode === 'wins' ? 'Wins only' : 'Whole game',
+    s.devices ? `${s.devices.length} light${s.devices.length === 1 ? '' : 's'}` : 'All lights',
+    s.watch ? cfg.presets[s.watch].label : 'Usual TV delay'].join(' · ');
+  const opt = (v, cur, label) => `<option value=${v} ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
+  det.innerHTML = `<summary>${esc(summary(ts))}</summary>
+    <label>Lights for the ${esc(t.name)}<select class=mode>
+      ${opt('all', ts.mode, 'Whole game: team colours, every score, win')}
+      ${opt('wins', ts.mode, 'Wins only: just a celebration at the end')}</select></label>
+    <label>Win celebration<select class=win>
+      ${opt('full', ts.win, 'Full (2 minutes)')}${opt('short', ts.win, 'Short (10 seconds)')}</select></label>
+    <label>How you watch them<select class=watch>
+      <option value="" ${ts.watch ? '' : 'selected'}>Same as everything else</option>
+      ${Object.entries(cfg.presets).map(([v, p]) => opt(v, ts.watch, p.label)).join('')}</select></label>
+    <div class=note>Which lights</div><div class=devs></div>`;
+  det.querySelector('.mode').onchange = (e) => save({mode: e.target.value});
+  det.querySelector('.win').onchange = (e) => save({win: e.target.value});
+  det.querySelector('.watch').onchange = (e) => save({watch: e.target.value || null});
+  const devs = det.querySelector('.devs');
+  if (!cfg.devices.length) devs.innerHTML = '<span class=note>Add lights first.</span>';
+  for (const d of cfg.devices) {
+    const l = document.createElement('label'); l.className = 'check';
+    l.innerHTML = `<input type=checkbox ${!ts.devices || ts.devices.includes(d.id) ? 'checked' : ''}> ${esc(d.name || d.host)}`;
+    l.querySelector('input').onchange = () => {
+      const on = [...devs.querySelectorAll('input')].map((x, j) => x.checked && cfg.devices[j].id).filter(Boolean);
+      save({devices: on.length === cfg.devices.length ? null : on});
+    };
+    devs.appendChild(l);
+  }
+  return det;
 }
 
 async function saveTeams(list) {

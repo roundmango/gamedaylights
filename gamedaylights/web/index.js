@@ -31,7 +31,7 @@ function draw() {
   if (!dragging) sl.value = delay;
 }
 
-const setDelay = (v) => api('delay', {league: S.league, v});
+const setDelay = (v) => api('delay', {key: S.delay_key, v});
 sl.addEventListener('input', () => { dragging = true; delay = +sl.value; draw(); });
 sl.addEventListener('change', async () => { dragging = false; await setDelay(+sl.value); });
 async function nudge(d) { delay = Math.max(0, delay + d); draw(); await setDelay(delay); }
@@ -59,6 +59,7 @@ async function loadTeamInfo(keys) {
 async function load() {
   S = await api('status');
   if (!dragging) delay = S.delay;
+  $('delaynote').textContent = (S.delay_team ? `TV delay for ${S.delay_team}` : 'TV delay') + '. Saved when you let go of the slider.';
   const now = Date.now() / 1000;
   hist = (S.hist || []).map((h) => ({t: now - h[0], c: h[1], p: h[2]}));
   const g = S.game;

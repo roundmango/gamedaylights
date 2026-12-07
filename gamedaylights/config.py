@@ -30,9 +30,17 @@ DEFAULT_CONFIG = {
     "pregame_minutes": 60,
     "after_win_hours": 2,
     "delay_preset": None,
-    "delay": {"default": 40.0},   # per league ("nfl": 41.0 ...) once calibrated, else default
+    "delay": {"default": 40.0},   # per team ("nfl:CIN": 8.0) or league ("nhl": 41.0) once set, else default
+    "team_settings": {},    # team key -> overrides of TEAM_DEFAULTS
     "theme": None,          # None | "shuffle" | a theme id
     "shuffle_minutes": 5,
+}
+
+TEAM_DEFAULTS = {
+    "mode": "all",      # "all": team colours all game + every score | "wins": just a win celebration at the end
+    "devices": None,    # device ids that play this team's games; None = all
+    "watch": None,      # delay preset for this team (e.g. antenna for one team, streaming for another)
+    "win": "full",      # "full": 2-minute victory show | "short": a 10-second one
 }
 
 DEFAULT_STATE = {
@@ -104,21 +112,51 @@ class Config(Store):
     def __init__(self, path=None):
         super().__init__(path or data_dir() / "config.json", DEFAULT_CONFIG)
 
-    def delay(self, league):
+    def delay(self, key):
+        """TV delay for a team key ("nfl:CIN") or league id: the team's own, else its league's, else default."""
         d = self.data["delay"]
-        return float(d.get(league, d.get("default", 40.0)))
+        for k in (key, key.split(":", 1)[0]):
+            if k in d:
+                return float(d[k])
+        return float(d.get("default", 40.0))
 
-    def set_delay(self, league, seconds):
+    def set_delay(self, key, seconds):
         with self.lock:
-            self.data["delay"][league] = round(max(0.0, min(180.0, float(seconds))), 1)
+            self.data["delay"][key] = round(max(0.0, min(180.0, float(seconds))), 1)
             self.save()
 
     def apply_preset(self, preset):
         p = DELAY_PRESETS[preset]
-        with self.lock:   # a new preset resets every league's calibration to the preset value
-            self.data["delay"] = {"default": float(p["delay"])}
+        with self.lock:   # a new default resets calibrations, except teams watched a different way
+            keep = {k: v for k, v in self.data["delay"].items() if self.team(k)["watch"]}
+            self.data["delay"] = dict(keep, default=float(p["delay"]))
             self.data["delay_preset"] = preset
             self.save()
+
+    def team(self, key):
+        s = dict(TEAM_DEFAULTS)
+        s.update(self.data.get("team_settings", {}).get(key, {}))
+        return s
+
+    def set_team(self, key, **kw):
+        """Change a team's settings (validated). Setting `watch` also sets that team's delay."""
+        with self.lock:
+            ts = self.data.setdefault("team_settings", {}).setdefault(key, {})
+            if kw.get("mode") in ("all", "wins"):
+                ts["mode"] = kw["mode"]
+            if kw.get("win") in ("full", "short"):
+                ts["win"] = kw["win"]
+            if "devices" in kw:
+                ts["devices"] = [str(x) for x in kw["devices"]] if kw["devices"] else None
+            if "watch" in kw:
+                w = kw["watch"] if kw["watch"] in DELAY_PRESETS else None
+                ts["watch"] = w
+                if w:
+                    self.data["delay"][key] = float(DELAY_PRESETS[w]["delay"])
+                else:
+                    self.data["delay"].pop(key, None)
+            self.save()
+            return self.team(key)
 
     def device(self, dev_id):
         return next((d for d in self.data["devices"] if d["id"] == dev_id), None)

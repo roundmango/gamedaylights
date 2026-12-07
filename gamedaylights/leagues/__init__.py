@@ -186,9 +186,9 @@ class Soccer(League):
     after_play = {"goal": 0}
     test_buttons = [("goal", "Goal"), ("kickoff", "Kick-off"), ("opp_goal", "Their goal")]
 
-    def __init__(self, code, name):
+    def __init__(self, code, name, sport="Soccer"):
         super().__init__()
-        self.id, self.name, self.path = code, name, "soccer/" + code
+        self.id, self.name, self.path, self.sport = code, name, "soccer/" + code, sport
 
     def classify(self, delta):
         return "goal"
@@ -199,9 +199,22 @@ class Soccer(League):
 
 
 SOCCER = [("eng.1", "Premier League"), ("usa.1", "MLS"), ("esp.1", "LaLiga"), ("ger.1", "Bundesliga"),
-          ("ita.1", "Serie A"), ("fra.1", "Ligue 1"), ("uefa.champions", "Champions League")]
+          ("ita.1", "Serie A"), ("fra.1", "Ligue 1"), ("uefa.champions", "Champions League"), ("usa.nwsl", "NWSL")]
 
-LEAGUES = {l.id: l for l in [NFL(), NCAAF(), NHL(), NBA(), MLB()] + [Soccer(c, n) for c, n in SOCCER]}
+# National teams. Men's and women's sides are separate teams ("fifa.world:USA" vs "fifa.wwc:USA"), so pick
+# your country in each competition you want.
+INTERNATIONAL = [("fifa.world", "World Cup"), ("fifa.wwc", "Women's World Cup"),
+                 ("fifa.worldq.concacaf", "World Cup qualifying: Concacaf"),
+                 ("fifa.worldq.uefa", "World Cup qualifying: UEFA"),
+                 ("fifa.worldq.conmebol", "World Cup qualifying: CONMEBOL"),
+                 ("uefa.euro", "Euros"), ("uefa.weuro", "Women's Euros"), ("conmebol.america", "Copa América"),
+                 ("concacaf.gold", "Gold Cup"), ("concacaf.w.gold", "W Gold Cup"),
+                 ("concacaf.nations.league", "Concacaf Nations League"), ("uefa.nations", "UEFA Nations League"),
+                 ("fifa.olympics", "Olympics (men)"), ("fifa.w.olympics", "Olympics (women)"),
+                 ("fifa.friendly", "Friendlies (men)"), ("fifa.friendly.w", "Friendlies (women)")]
+
+LEAGUES = {l.id: l for l in [NFL(), NCAAF(), NHL(), NBA(), MLB()] + [Soccer(c, n) for c, n in SOCCER]
+           + [Soccer(c, n, "International soccer") for c, n in INTERNATIONAL]}
 
 
 def league_of(team_key):
