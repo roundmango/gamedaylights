@@ -8,6 +8,10 @@
   <img src="docs/images/themes.gif" width="250" alt="Between-game themes">
 </p>
 
+> **New in 0.4.0:** works with any light in Home Assistant (Zigbee, Z-Wave, Matter), no Hue bridge needed.
+> **0.3.0:** per-team settings (wins only, which lights, own TV delay) and international soccer.
+> [All changes →](CHANGELOG.md)
+
 Touchdowns and goals set off a celebration in your team's colours. While the game is on, soft
 team-colour stripes run on your lights. Between games, pick an ambient theme.
 

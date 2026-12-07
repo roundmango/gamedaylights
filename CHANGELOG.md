@@ -1,0 +1,53 @@
+# Changelog
+
+Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
+
+## 0.4.0: Home Assistant lights
+
+- **Any light Home Assistant controls** can now celebrate: Zigbee (ZHA or Zigbee2MQTT), Z-Wave, Matter,
+  LIFX and anything else with a light entity. No Hue bridge needed.
+  - **In the add-on** it's found automatically and needs no token: add **Home Assistant (this one)** in
+    the lights step. After updating, the add-on asks for Home Assistant API access; that's what lets it
+    control your lights.
+  - **Docker, desktop apps, Python:** it's found on your network (or add `homeassistant.local:8123`);
+    paste a long-lived access token from your Home Assistant profile.
+- Each light gets a role, grouped by area: **Team colours** or **Flash on scores**. **Blink** shows which
+  light is which.
+- Lights go back exactly how they were afterwards: on/off, brightness and colour in their own colour mode.
+- Commands go through Home Assistant and the Zigbee/Z-Wave radio, so these lights get colour swaps and
+  flashes, not animations.
+
+## 0.3.0: Per-team settings, international soccer
+
+Ideas from the first users.
+
+- **Per-team settings** (in setup, under each team):
+  - **Whole game or wins only.** A wins-only team leaves your lights or theme alone during the game and
+    just celebrates if they win.
+  - **Full or 10-second** win celebration.
+  - **Which lights** each team uses.
+  - **How you watch them:** each team can have its own TV delay (antenna for one, a stream for another).
+    Calibration taps tune the delay of the team that's playing.
+- **International soccer:** men's and women's World Cups and qualifying (Concacaf, UEFA, CONMEBOL), Euros
+  and Women's Euros, Copa América, Gold Cup and W Gold Cup, Concacaf and UEFA Nations Leagues, Olympics,
+  friendlies. Also **NWSL**.
+- **Penalty-shootout wins** count as wins.
+- Tip: for your lights to go back to how they were between games, pick no theme.
+
+## 0.2.0: More leagues, more lights, more ways to run it
+
+- **Leagues:** college football (FBS, with team search); NBA (lead changes, 8-0 runs and buzzer-beaters,
+  not every basket); MLB (runs, home runs, grand slams); soccer (Premier League, MLS, LaLiga, Bundesliga,
+  Serie A, Ligue 1, Champions League).
+- Each sport has its own calibration tap: **Snap!**, **Puck drop!**, **Basket!**, **Pitch!** or **Kick-off!**
+- **Lights:** Nanoleaf (per-panel effects) and Govee (LAN Control).
+- **Home Assistant add-on**, and **Windows and Mac tray apps**.
+- Docker images for amd64, arm64 and armv7.
+
+## 0.1.0: First release
+
+- Lights: Twinkly, WLED, Philips Hue (team-colour and flash-on-score roles, gradients), on-screen
+  virtual tree.
+- Leagues: NFL, NHL.
+- Effects timed to your TV: pick how you watch, then tap during a game to calibrate to the second.
+- Phone setup with network discovery and Hue pairing. Every light is restored exactly after the game.
