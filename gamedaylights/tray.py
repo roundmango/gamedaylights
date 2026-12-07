@@ -46,16 +46,45 @@ def lan_ip():
         s.close()
 
 
-def icon_image(size=64):
-    """Three glowing 'bulbs' on a dark disc (same as the web favicon)."""
+# The "In sync" logo: lights draped over a TV that's celebrating. The same drawing as web/favicon.svg
+# (a 120 x 120 grid), so the tray, app and add-on icons match the web page.
+NAVY, NAVY2, AMBER, CREAM, STEEL = (10, 20, 32), (20, 39, 58), (255, 181, 71), (255, 244, 220), (94, 117, 144)
+BULBS = [(25.5, 27.5, AMBER), (37, 30, CREAM), (50.8, 26.4, AMBER), (69.2, 26.4, CREAM), (83, 30, AMBER), (94.5, 27.5, CREAM)]
+
+
+def icon_image(size=64, background=True, square=False):
+    """The logo as a Pillow image. background=False leaves out the navy tile (for wide logo images);
+    square=True fills the corners too (phones round home-screen icons themselves)."""
+    import math
     from PIL import Image, ImageDraw
-    s = size * 4
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    k = size * 4 / 120   # drawn 4x larger, then shrunk: smooth edges
+    img = Image.new("RGBA", (size * 4, size * 4), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.ellipse([s * 0.03, s * 0.03, s * 0.97, s * 0.97], fill=(20, 39, 58, 255))
-    for cx, cy, col in ((0.31, 0.38, (63, 155, 42)), (0.69, 0.38, (47, 111, 224)), (0.5, 0.69, (245, 184, 0))):
-        r = s * 0.14
-        d.ellipse([s * cx - r, s * cy - r, s * cx + r, s * cy + r], fill=col + (255,))
+    P = lambda *xy: [v * k for v in xy]
+
+    def line(x1, y1, x2, y2, w, col):   # with round ends
+        d.line(P(x1, y1, x2, y2), fill=col, width=max(1, round(w * k)))
+        for x, y in ((x1, y1), (x2, y2)):
+            d.ellipse(P(x - w / 2, y - w / 2, x + w / 2, y + w / 2), fill=col)
+
+    if background:
+        d.rounded_rectangle(P(0, 0, 120, 120), radius=0 if square else 26 * k, fill=NAVY)
+    d.rounded_rectangle(P(13, 37, 107, 101), radius=14 * k, fill=CREAM)          # the TV: cream frame ...
+    d.rounded_rectangle(P(19, 43, 101, 95), radius=8 * k, fill=NAVY2)            # ... round a dark screen
+    d.rounded_rectangle(P(44, 102, 76, 108), radius=3 * k, fill=STEEL)          # stand
+    for i in range(8):                                                           # the celebration on screen
+        a = math.radians(i * 45 + 22.5)
+        line(60 + 8 * math.cos(a), 69 + 8 * math.sin(a), 60 + 19 * math.cos(a), 69 + 19 * math.sin(a), 5, AMBER)
+    d.ellipse(P(56, 65, 64, 73), fill=CREAM)
+    wire = []                                                                    # the light string over the top
+    for (x0, y0), (cx, cy), (x1, y1) in (((14, 20), (37, 34), (60, 20)), ((60, 20), (83, 34), (106, 20))):
+        for j in range(21):
+            t = j / 20
+            wire.append(((1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1,
+                         (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y1))
+    d.line([v * k for xy in wire for v in xy], fill=STEEL, width=max(1, round(2.4 * k)), joint="curve")
+    for x, y, col in BULBS:
+        d.ellipse(P(x - 5, y - 5, x + 5, y + 5), fill=col)
     return img.resize((size, size), Image.LANCZOS)
 
 

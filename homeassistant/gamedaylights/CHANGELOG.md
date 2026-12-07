@@ -2,6 +2,17 @@
 
 Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
 
+## Unreleased: New logo and a nicer game page
+
+- **New logo**: lights draped over a TV that's celebrating. Used for the browser tab, the page header,
+  the desktop apps' icons and the Home Assistant add-on.
+- **Add to your home screen**: the page has a proper icon and opens full screen, like an app
+  (iPhone: Share, Add to Home Screen).
+- **Restyled game page**: a scoreboard card with both teams' logos and the score, a big Snap! button,
+  "I saw the score" next to a compact delay control, and the clock slider tucked under
+  "Fine-tune with the game clock". Warm amber buttons.
+- A gear icon opens Settings; an X closes it.
+
 ## 0.4.2: Smooth fades
 
 - Lights **fade back** after an effect, a style preview or a device test, instead of jumping straight

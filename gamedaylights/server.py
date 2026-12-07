@@ -18,8 +18,11 @@ from .util import log
 
 WEB = Path(__file__).parent / "web"
 STATIC = {"/": "index.html", "/setup": "setup.html", "/app.css": "app.css", "/common.js": "common.js",
-          "/index.js": "index.js", "/setup.js": "setup.js", "/favicon.svg": "favicon.svg"}
-CTYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
+          "/index.js": "index.js", "/setup.js": "setup.js", "/favicon.svg": "favicon.svg",
+          "/apple-touch-icon.png": "apple-touch-icon.png", "/icon-192.png": "icon-192.png", "/icon-512.png": "icon-512.png",
+          "/manifest.webmanifest": "manifest.webmanifest"}
+CTYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png",
+          ".webmanifest": "application/manifest+json"}
 
 
 class App:

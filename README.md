@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/logo.svg" width="120" alt="GamedayLights logo"></p>
+
 # GamedayLights
 
 **Your lights celebrate when your team scores, at the moment you see it on your TV.**

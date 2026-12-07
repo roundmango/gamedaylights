@@ -331,7 +331,7 @@ $('finish').onclick = async () => { await api('settings', {setup_done: true}); l
   $('home').classList.toggle('hidden', !cfg.setup_done);
   // Set up already: this is the settings page (tabs, one Done button) rather than the first-run wizard.
   document.body.classList.toggle('edit', !!cfg.setup_done);
-  if (cfg.setup_done) { $('title').textContent = 'Settings'; document.title = 'Game-day lights settings'; }
+  if (cfg.setup_done) { $('title').textContent = 'Settings'; document.title = 'GamedayLights settings'; }
   document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => go(+b.dataset.tab)));
   renderDevices(); renderPresets();
   const i = STEPS.indexOf(location.hash.slice(1));

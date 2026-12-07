@@ -63,16 +63,16 @@ async function load() {
   const now = Date.now() / 1000;
   hist = (S.hist || []).map((h) => ({t: now - h[0], c: h[1], p: h[2]}));
   const g = S.game;
-  $('game').textContent = g ? `${g.abbr} ${g.us} - ${g.them} ${g.opp_abbr}  (${g.clock})` + (S.playing ? '  ·  ' + S.playing : '')
-    : (S.playing ? 'Playing: ' + S.playing : 'No game right now');
+  renderBoard(g);
   $('calcard').classList.toggle('hidden', !S.tap_label);   // sports without tap calibration
   if (S.tap_label) $('tap').textContent = S.tap_label;
   if (S.cal) $('cal').textContent = S.cal; else $('cal').textContent = S.tap_help;
-  $('last').textContent = S.last_score ? `Last score ${S.last_score}, ${S.ago}s ago on the live feed. Tap the green button when you see it on TV.`
-    : 'Tap the green button the moment a score happens on your TV.';
+  $('last').textContent = S.last_score ? `Last score ${S.last_score}, ${S.ago}s ago on the live feed. Tap "I saw the score" when you see it on TV.`
+    : 'Tap "I saw the score" the moment a score happens on your TV. The delay is set from when the live feed had it.';
   renderAway();
 
   await loadTeamInfo(S.teams);
+  renderBoard(g);
   $('myteams').innerHTML = S.teams.length ? S.teams.map((k, i) => {
     const t = teamInfo[k] || {abbr: k.split(':')[1], logo: ''};
     return `<span class=chip>${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ''}${i + 1}. ${esc(t.name || t.abbr)}</span>`;
@@ -135,7 +135,7 @@ function renderAway() {
   }
   const skipping = g && S.skipped === g.id;
   msg.innerHTML = skipping ? `<b>Skipping ${esc(g.abbr)} vs ${esc(g.opp_abbr)}</b> (${esc(when(g.start))}).`
-    : g ? `Next: ${esc(g.abbr)} vs ${esc(g.opp_abbr)}, ${esc(when(g.start))}.` : 'Game lights are on.';
+    : g ? (S.game ? 'Not watching tonight?' : `Not watching ${esc(g.abbr)} vs ${esc(g.opp_abbr)}?`) : 'Game lights are on.';
   if (skipping) box.appendChild(btn('Light up this game after all', () => act('unmute'), 'go'));
   else if (g) box.appendChild(btn(S.game ? 'Lights off for this game' : 'Skip this game', () => act('skip'), 'warn'));
   const d = document.createElement('details'); d.className = 'pause'; d.open = pauseOpen;
@@ -145,4 +145,29 @@ function renderAway() {
     d.querySelector('.grid2').appendChild(btn(label, () => api('pause', {hours})));
   }
   box.appendChild(d);
+}
+
+// The scoreboard card: both teams' logos and the score during a game, else what's next.
+function teamBadge(key, abbr) {
+  const t = teamInfo[key] || {};
+  return `<div class=side>${t.logo ? `<img src="${esc(t.logo)}" alt="">` : `<span class=abbr>${esc(abbr)}</span>`}<small>${esc(abbr)}</small></div>`;
+}
+function renderBoard(g) {
+  const live = $('live'), info = $('boardinfo'), score = $('score'), note = $('game');
+  if (g) {
+    const on = g.state === 'in';
+    live.textContent = on ? '\u25CF LIVE \u00B7 ' + g.clock : g.clock;
+    live.className = on ? 'live' : '';
+    info.textContent = 'TV +' + Math.round(delay) + 's';
+    score.innerHTML = teamBadge(g.team, g.abbr) + `<div class=nums>${g.us}<span>\u2013</span>${g.them}</div>` + teamBadge(g.opp, g.opp_abbr);
+    score.classList.remove('hidden');
+    note.textContent = S.playing ? 'On the lights: ' + S.playing : (S.last_score ? `Last: ${S.last_score}` : 'Lights on in team colours');
+    return;
+  }
+  live.textContent = S.paused_until ? 'PAUSED' : 'NO GAME RIGHT NOW'; live.className = '';
+  info.textContent = '';
+  score.classList.add('hidden');
+  const n = S.next_game;
+  note.textContent = S.playing ? 'Playing: ' + S.playing
+    : n ? `Next: ${n.abbr} vs ${n.opp_abbr}, ${when(n.start)}` : (S.theme_now ? 'On the lights: ' + S.theme_now : 'Nothing on the lights');
 }

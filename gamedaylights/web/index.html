@@ -1,30 +1,35 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Game-day lights</title><link rel=stylesheet href="app.css"><link rel=icon href="favicon.svg"></head><body>
-<h1>Game-day lights <a href="setup">Settings</a></h1>
-<div class=sub id=game>Loading...</div>
+<title>GamedayLights</title><link rel=stylesheet href="app.css"><link rel=icon href="favicon.svg"><link rel=apple-touch-icon href="apple-touch-icon.png"><link rel=manifest href="manifest.webmanifest"><meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-title content="Gameday"><meta name=apple-mobile-web-app-status-bar-style content=black><meta name=theme-color content="#0a1420"></head><body>
+<h1><img src="favicon.svg" alt="" class=logo><span>Gameday<b>Lights</b></span> <a href="setup" class=iconbtn aria-label="Settings" title="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></a></h1>
+<div class="card board" id=board>
+  <div class=boardtop><span id=live></span><span id=boardinfo></span></div>
+  <div class=score id=score></div>
+  <div class=boardnote id=game>Loading...</div>
+</div>
 <canvas class="preview hidden" id=preview></canvas>
+
+<div class=card id=calcard>
+  <button class="go snap" id=tap>Snap!</button>
+  <div class=note id=cal>Tap the instant you see the ball snapped on TV. Do it on 2-3 plays: each one sets the delay.</div>
+</div>
+
+<div class=duo>
+  <button class=score-btn id=saw>I saw the score</button>
+  <div class=stepper><button id=minus aria-label="One second less delay">&minus;</button><span id=delay>-</span><button id=plus aria-label="One second more delay">+</button></div>
+</div>
+<div class=note id=last style="margin:0 4px 14px">Tap the moment a score happens on your TV. The delay is set from when the live feed had it.</div>
+
+<details class="card fine">
+  <summary>Fine-tune with the game clock</summary>
+  <div class=note style="margin-top:8px">Drag until this clock matches the game clock on your TV (works while the clock is running).</div>
+  <div class=big id=clk>--:--</div>
+  <input type=range id=sl min=0 max=120 step=1 aria-label="TV delay in seconds">
+  <div class=note id=delaynote>TV delay. Saved when you let go of the slider.</div>
+</details>
 
 <div class=card id=awaycard>
   <div id=awaymsg>Game lights are on.</div>
   <div id=awaybtns></div>
-</div>
-
-<div class=card id=calcard>
-  <button class=go id=tap>Snap!</button>
-  <div class=note id=cal>Tap the instant you see the ball snapped on TV. Do it on 2-3 plays: each one sets the delay.</div>
-</div>
-
-<div class=card>
-  <div class=note>Or drag until this clock matches the game clock on your TV (works while the clock is running)</div>
-  <div class=big id=clk>--:--</div>
-  <input type=range id=sl min=0 max=120 step=1>
-  <div class=row><button id=minus>-1s</button><div class=big id=delay style="flex:1;font-size:28px">-</div><button id=plus>+1s</button></div>
-  <div class=note id=delaynote>TV delay. Saved when you let go of the slider.</div>
-</div>
-
-<div class=card>
-  <button class=go id=saw>I just saw the score on TV!</button>
-  <div class=note id=last>Tap this the moment a score happens on your TV. The delay is set from when the live feed had it.</div>
 </div>
 
 <div class=card>
