@@ -1,0 +1,13 @@
+services:
+  gamedaylights:
+    build: .
+    # or use the published image instead of building:
+    # image: ghcr.io/roundmango/gamedaylights:latest
+    container_name: gamedaylights
+    # host networking: needed to discover lights (broadcast / mDNS) and to stream UDP frames to them
+    network_mode: host
+    environment:
+      - PORT=8080
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

@@ -1,0 +1,9 @@
+data/
+reference/
+tests/
+docs/
+tools/
+.git/
+.github/
+**/__pycache__/
+*.md

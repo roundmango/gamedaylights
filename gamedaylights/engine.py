@@ -1,0 +1,474 @@
+"""The game loop: watch the scoreboard, time effects to the TV, drive the lights.
+
+Timing (ported unchanged from the original script, where it was "right on the mark"):
+  * A score seen on the scoreboard at `now` happened about feed_lag seconds earlier, and the TV shows it
+    `delay` seconds after it happened:  show at  now - feed_lag + delay.
+  * When ESPN posts the scoring play (1-2 min later) with its wallclock, the time is refined to
+    wallclock + after_play + delay, and feed_lag is learned from it (only 0-20 s: longer means a replay
+    review held the score, not normal lag).
+  * Delay calibration: the user taps when they see a snap / puck drop; once the play-by-play has that
+    play, delay = tap - play wallclock (picking the play closest to the current delay).
+  * "I saw the score" button: if the delay was tap-calibrated recently, it corrects feed_lag instead.
+"""
+import collections
+import random
+import threading
+import time
+
+from . import colors, drivers
+from .effects import THEME_LENGTH, THEMES, Show
+from .leagues import LEAGUES, league_of
+from .util import log
+
+FPS = 20
+POLL_LIVE, POLL_IDLE = 3, 10   # scoreboard poll interval (s) during play / otherwise
+
+
+class Engine:
+    def __init__(self, cfg, state):
+        self.cfg, self.state = cfg, state
+        self.requests = collections.deque()
+        self.lock = threading.RLock()
+        self.status = {"game": None, "last_score_at": None, "last_score": "", "hist": [], "taps": [],
+                       "cal_msg": "", "theme_now": None, "playing": None}
+        self.devices, self.pixels, self.scenes, self.shows = [], [], [], {}
+        self.reload = True
+        self.theme = {"on": False, "cur": None, "since": 0, "t0": 0}
+        self.next_start_retry = 0
+        self.last_keepalive = 0
+
+    # ---------- devices ----------
+    def load_devices(self):
+        for d in self.devices:
+            if d.active:
+                self.safe(d.release)
+        self.devices = drivers.build(self.cfg, self.state)
+        for d in self.devices:
+            d.start()
+        self.pixels = [d for d in self.devices if d.kind == "pixels"]
+        self.scenes = [d for d in self.devices if d.kind == "scene"]
+        self.shows = {d.id: Show(d) for d in self.pixels if d.ok}
+        self.reload = False
+        self.next_start_retry = time.time() + 60
+
+    def retry_failed(self):
+        if time.time() < self.next_start_retry:
+            return
+        self.next_start_retry = time.time() + 60
+        for d in self.devices:
+            if not d.ok:
+                d.start()
+                if d.ok and d.kind == "pixels":
+                    self.shows[d.id] = Show(d)
+
+    @staticmethod
+    def safe(fn, *a):
+        try:
+            return fn(*a)
+        except Exception as e:
+            log(f"device error ({getattr(fn, '__qualname__', fn)}): {type(e).__name__}: {e}")
+
+    def take_over(self, pixels=True, scenes=True):
+        for d in (self.pixels if pixels else []) + (self.scenes if scenes else []):
+            if d.ok and not d.active:
+                self.safe(d.take_over)
+
+    def release(self, pixels=True, scenes=True):
+        for d in (self.pixels if pixels else []) + (self.scenes if scenes else []):
+            if d.active or d.saved:
+                self.safe(d.release)
+        if pixels:
+            self.theme["on"] = False
+            self.status["theme_now"] = None
+
+    def keepalive(self, force=False):
+        if force or time.time() - self.last_keepalive > 30:
+            self.last_keepalive = time.time()
+            for d in self.pixels:
+                if d.ok and d.active:
+                    self.safe(d.keepalive)
+
+    def use(self, pal):
+        for s in self.shows.values():
+            s.use(pal)
+
+    def draw(self, fn, s, length=0):
+        for d in self.pixels:
+            show = self.shows.get(d.id)
+            if not (d.ok and d.active and show):
+                continue
+            try:
+                d.frame(getattr(show, fn)(s, length) if fn != "team" else show.team(s))
+            except Exception as e:
+                log(f"{d.name}: {type(e).__name__}: {e}")
+                d.ok, d.error = False, str(e)
+
+    def frames(self, fn, length, t0, until):
+        """Draw fn from t0 until `until` or a phone request. Returns False if interrupted."""
+        while time.time() < until:
+            if self.requests:
+                return False
+            tick = time.time()
+            self.draw(fn, tick - t0, length)
+            time.sleep(max(0.0, 1 / FPS - (time.time() - tick)))
+        return True
+
+    # ---------- effects ----------
+    def play(self, league, kind, pal, home):
+        """Run one event effect on every device, in `pal` colours, then back to `home`."""
+        eff = league.effect(kind)
+        log(f"playing {kind} ({eff.length}s)")
+        self.status["playing"] = eff.label or kind
+        self.keepalive(force=True)
+        self.use(pal)
+        for d in self.scenes:
+            if d.ok and d.active:
+                self.safe(d.effect, eff, pal, home)
+        start = time.time()
+        done = self.frames(eff.pixels, eff.length, start, start + eff.length)
+        if not done:
+            log(f"{kind} interrupted")
+            for d in self.scenes:
+                self.safe(d.interrupt)
+        self.use(home)
+        self.status["playing"] = None
+
+    def team_frames(self, until):
+        self.frames("team", 0, 0, until)   # absolute time: no jump between calls
+
+    # ---------- ESPN ----------
+    def wanted(self):
+        return list(self.cfg["teams"])
+
+    def scoreboard(self):
+        games, wanted = [], self.wanted()
+        for lid in sorted({k.split(":")[0] for k in wanted}):
+            lg = LEAGUES.get(lid)
+            if not lg:
+                continue
+            try:
+                games += lg.scoreboard(wanted)
+            except Exception as e:
+                log(f"{lid} scoreboard error:", e)
+        return games
+
+    def pick(self, games, now, current):
+        if current:
+            same = [g for g in games if g["id"] == current]
+            if same:
+                return same[0]
+        pre = self.cfg["pregame_minutes"] * 60
+        live = [g for g in games if g["state"] == "in" or (g["state"] == "pre" and g["start"] - now < pre)]
+        live = [g for g in live if g["id"] != self.state["muted"]]
+        return sorted(live, key=lambda g: g["rank"])[0] if live else None
+
+    def match_taps(self, game):
+        """Match calibration taps to the play-by-play once ESPN has posted those plays."""
+        taps = self.status["taps"]
+        if not taps:
+            return
+        lg = LEAGUES[game["league"]]
+        now = time.time()
+        try:
+            ps = [p for p in lg.plays(game["id"]) if lg.is_tap_play(p)]
+        except Exception as e:
+            log("tap matching: play-by-play unavailable:", e)
+            return
+        newest = ps[-1].t if ps else 0
+        delay = self.cfg.delay(lg.id)
+        for tap in list(taps):
+            # wait until the feed has plays after the tap (so the one you saw is posted), max 4 minutes
+            if newest < tap and now - tap < 240:
+                continue
+            taps.remove(tap)
+            cands = [p for p in ps if 0 < tap - p.t < 180]
+            if not cands:
+                self.status["cal_msg"] = "Couldn't find that play on the feed. Try again on another one."
+                continue
+            best = min(cands, key=lambda p: abs((tap - p.t) - delay))
+            new = round(tap - best.t)
+            self.status["cal_msg"] = (f"Matched your tap to {lg.period_label}{best.period} {best.clock}: "
+                                      f"{best.text[:60]}. Delay {delay:.0f}s -> {new}s.")
+            self.cfg.set_delay(lg.id, new)
+            with self.state.lock:
+                self.state["snap_cal_at"][lg.id] = time.time()
+                self.state.save()
+            delay = float(new)
+            log("tap calibration:", self.status["cal_msg"])
+
+    # ---------- phone buttons (called from the web thread) ----------
+    def tap(self):
+        g = self.status["game"]
+        if not g or g["state"] != "in":
+            return "No game being played right now."
+        self.status["taps"].append(time.time())
+        self.status["cal_msg"] = "Got it. ESPN posts plays a minute or two late, so it gets matched shortly..."
+        return ""
+
+    def saw_score(self):
+        g = self.status["game"]
+        at = self.status["last_score_at"]
+        if not (g and at and time.time() - at < 300):
+            return "No score on the live feed in the last 5 minutes. Tap this right after a score."
+        lid = g["league"]
+        seen = time.time() - at   # the TV showed it this long after the scoreboard did
+        delay = self.cfg.delay(lid)
+        with self.state.lock:
+            if time.time() - self.state["snap_cal_at"].get(lid, 0) < 6 * 3600:   # delay is tap-calibrated: fix the lag
+                self.state["feed_lag"][lid] = round(max(0.0, min(40.0, delay - seen)), 1)
+                self.state.save()
+                msg = (f"Thanks. ESPN's scoreboard runs about {self.state['feed_lag'][lid]:.0f}s behind the real play; "
+                       f"scores now allow for that. TV delay stays {delay:.0f}s.")
+            else:
+                self.cfg.set_delay(lid, round(seen + self.state.feed_lag(lid)))
+                msg = f"Delay set to {self.cfg.delay(lid):.0f} seconds."
+        log("saw button:", msg)
+        return msg
+
+    def request(self, r):
+        self.requests.append(r)
+
+    # ---------- the loop ----------
+    def run_forever(self):
+        while True:
+            try:
+                self.run()
+            except Exception as e:
+                log("error:", type(e).__name__, e)
+                time.sleep(30)
+
+    def run(self):
+        if self.reload:
+            self.load_devices()
+        log(f"ready: {len(self.devices)} device(s), watching {', '.join(self.wanted()) or 'no teams yet'}")
+        queue, game_id, win_until, finished = [], None, 0, False
+        last_us, last_them, home, opp_pal, league = None, None, None, None, None
+        pending, used_plays, next_pbp = [], set(), 0
+        last_state, next_poll = None, 0
+        while True:
+            now = time.time()
+            if self.reload:
+                self.load_devices()
+                if game_id:
+                    self.use(home)
+                    self.take_over()
+                    for d in self.scenes:
+                        self.safe(d.team, home)
+            self.retry_failed()
+
+            # ---- requests from the phone page ----
+            while self.requests:
+                r = self.requests.popleft()
+                if r == "mute" and game_id:
+                    self.state.update(muted=game_id)
+                    queue.clear(); self.release(); game_id, win_until, self.status["game"] = None, 0, None
+                    log("lights off for this game (from phone)")
+                elif r == "unmute":
+                    self.state.update(muted=None); next_poll = 0
+                elif r == "stop":
+                    log("animation stopped from phone")
+                elif r == "demo":
+                    self.theme_demo(game_id)
+                elif r in THEMES:   # theme preview during a game
+                    self.take_over(scenes=False)
+                    self.keepalive(force=True)
+                    t0 = time.time()
+                    self.frames(r, THEME_LENGTH, t0, t0 + THEME_LENGTH)
+                elif r.startswith("test:"):
+                    self.test_device(r[5:], game_id)
+                elif r.startswith("play:"):
+                    lid, _, kind = r[5:].partition(":")
+                    lg = LEAGUES.get(lid)
+                    if not lg:
+                        continue
+                    if game_id and lg is league:
+                        queue.insert(0, (now, kind))
+                    elif not game_id:   # no game on: show it in that league's first team's colours and go straight back
+                        key = next((k for k in self.wanted() if k.startswith(lid + ":")), None)
+                        try:
+                            others = [t["key"] for t in lg.teams() if t["key"] != key]
+                        except Exception:
+                            others = []
+                        pal = colors.palette(key)
+                        opp = colors.palette(random.choice(others)) if others else colors.DEFAULT
+                        self.take_over()
+                        for d in self.scenes:
+                            self.safe(d.team, pal)
+                        self.play(lg, kind, opp if kind.startswith("opp_") else pal, pal)
+                        self.release()
+
+            # ---- scoreboard ----
+            if now >= next_poll:
+                in_play = game_id and self.status["game"] and self.status["game"]["state"] == "in"
+                next_poll = now + (POLL_LIVE if in_play else POLL_IDLE)
+                games = self.scoreboard()
+                g = self.pick(games, now, game_id)
+                cur = self.status["game"]
+                if game_id and cur and cur["team"] not in self.wanted():
+                    log(f"{cur['team']} unticked: game lights off")
+                    queue.clear(); self.release(); game_id, win_until, self.status["game"] = None, 0, None
+                    g = self.pick(games, now, None)
+                if g and g["id"] != game_id and g["state"] in ("pre", "in"):
+                    game_id, finished, league = g["id"], False, LEAGUES[g["league"]]
+                    last_us, last_them = g["us"], g["them"]
+                    pending.clear(); queue.clear()
+                    last_state = g["state"]
+                    try:   # plays already on the feed (e.g. after a restart) can't be new scores
+                        used_plays.update(p.t for p in league.plays(g["id"]) if p.scoring)
+                    except Exception:
+                        pass
+                    try:
+                        league.teams()
+                    except Exception:
+                        pass
+                    home, opp_pal = colors.palette(g["team"]), colors.palette(g["opp"])
+                    self.use(home)
+                    log(f"game day: {g['team']} vs {g['opp']}, lights on")
+                    self.release(scenes=False)   # stop any theme first so the saved state is the real one
+                    self.take_over()
+                    for d in self.scenes:
+                        self.safe(d.team, home)
+                if g and g["id"] == game_id:
+                    self.status["game"] = g
+                    lid = league.id
+                    self.match_taps(g)
+                    if g["state"] == "in":
+                        self.status["hist"] = [h for h in self.status["hist"] if now - h[0] < 300] + \
+                                              [(now, g["clock_s"], g["period"])]
+                    delay, lag = self.cfg.delay(lid), self.state.feed_lag(lid)
+                    if last_state == "pre" and g["state"] == "in":   # kickoff / puck drop
+                        when = now - lag + delay
+                        log(f"{league.start_kind}, showing it in {when - now:.0f}s")
+                        queue.append((when, league.start_kind)); queue.sort()
+                    last_state = g["state"]
+                    for side, new, old in (("us", g["us"], last_us), ("them", g["them"], last_them)):
+                        if old is None or new <= old:
+                            continue
+                        if side == "them" and not self.cfg["celebrate_opp"] and g["opp"] not in self.wanted():
+                            log(f"{g['opp']} scored ({g['us']}-{g['them']}), opponent celebrations are off")
+                            continue
+                        d = new - old
+                        k = league.classify(d) if side == "us" else "opp_" + league.classify(d)
+                        who = g["team"] if side == "us" else g["opp"]
+                        # the scoreboard updates a few seconds after the real play; the TV shows it `delay` after it
+                        when = now - lag + delay
+                        log(f"{who} scored {d} ({g['us']}-{g['them']}), showing it in {when - now:.0f}s")
+                        if side == "us":
+                            self.status["last_score_at"], self.status["last_score"] = now, f"+{d} ({g['us']}-{g['them']})"
+                        queue.append((when, k)); queue.sort()
+                        pending.append({"q": (when, k), "at": now, "k": k})
+                    last_us, last_them = g["us"], g["them"]
+                    if pending and now >= next_pbp:   # ESPN posts plays 1-2 min late: keep looking until it does
+                        next_pbp = now + 6
+                        try:
+                            sc = [p for p in league.plays(game_id) if p.scoring and p.t not in used_plays]
+                        except Exception:
+                            sc = []
+                        for pd in list(pending):
+                            hit = [p for p in sc if pd["at"] - 180 < p.t <= pd["at"]]
+                            after = league.after_play.get(pd["k"].replace("opp_", ""), 0)
+                            if hit:
+                                p = hit[-1]; used_plays.add(p.t); sc.remove(p); pending.remove(pd)
+                                lag_now = pd["at"] - (p.t + after)   # how late the scoreboard was this time
+                                if 0 <= lag_now <= 20:   # longer = a replay review held the score, not normal lag
+                                    with self.state.lock:
+                                        self.state["feed_lag"][lid] = round(0.5 * self.state.feed_lag(lid) + 0.5 * lag_now, 1)
+                                        self.state.save()
+                                when = max(now, p.t + delay + after)
+                                was_queued = pd["q"] in queue
+                                if was_queued:
+                                    queue.remove(pd["q"]); queue.append((when, pd["k"])); queue.sort()
+                                log(f"  {pd['k']}: play posted ({p.text[:50]}); scoreboard was {lag_now:.0f}s behind, "
+                                    f"{'now showing in %.0fs' % (when - now) if was_queued else 'already shown'}")
+                            elif now - pd["at"] > 240:
+                                pending.remove(pd)
+                    if g["final"] and not finished:
+                        finished = True
+                        won = g["us"] > g["them"]
+                        log(f"final {g['us']}-{g['them']}: {'WIN' if won else 'loss'}")
+                        queue.append((now + delay + 5, "win" if won else "loss"))
+                elif not game_id:
+                    self.status["game"] = g
+
+            # ---- no game: theme or idle ----
+            if game_id is None:
+                for d in self.devices:   # left over from a game that ended while we were restarting
+                    if d.saved and not d.active and d.ok:
+                        self.safe(d.release)
+                try:
+                    if self.theme_tick():
+                        continue
+                except Exception as e:
+                    log("theme error:", e); self.theme["on"] = False; time.sleep(5)
+                time.sleep(1)
+                continue
+
+            # ---- game on ----
+            if queue and queue[0][0] <= now:
+                _, k = queue.pop(0)
+                theirs = k.startswith("opp_")
+                self.play(league, k, opp_pal if theirs else home, home)
+                if k == "win":   # team colours for a while after a win, unless a theme is picked
+                    win_until = time.time() + (1 if self.cfg["theme"] else self.cfg["after_win_hours"] * 3600)
+                elif k == "loss":
+                    self.release(); game_id, self.status["game"] = None, None
+                    continue
+            if win_until and time.time() > win_until:
+                self.release(); game_id, win_until, self.status["game"] = None, 0, None
+                continue
+            self.keepalive()
+            self.take_over()   # devices that came back / were added mid-game
+            self.team_frames(min(time.time() + 1, next_poll, queue[0][0] if queue else time.time() + 1))
+
+    # ---------- themes ----------
+    def theme_tick(self):
+        """Outside games: keep the chosen theme running on the pixel devices. False when no theme is on."""
+        th = self.cfg["theme"]
+        if not th or not self.shows:
+            if self.theme["on"]:
+                self.release()
+            return False
+        now = time.time()
+        if not self.theme["on"]:
+            self.take_over(scenes=False)
+            self.theme.update(on=True, cur=None, since=0)
+            self.keepalive(force=True)
+        cur = th if th in THEMES else self.theme["cur"]
+        if th == "shuffle" and (cur is None or now - self.theme["since"] > self.cfg["shuffle_minutes"] * 60):
+            cur = random.choice([k for k in THEMES if k != self.theme["cur"]])
+        if cur != self.theme["cur"]:
+            self.theme.update(cur=cur, since=now, t0=now)
+            self.status["theme_now"] = THEMES[cur]
+            log("theme:", THEMES[cur])
+        self.keepalive()
+        self.take_over(scenes=False)
+        self.frames(cur, THEME_LENGTH, self.theme["t0"], now + 1)
+        return True
+
+    def theme_demo(self, game_id):
+        log("theme demo")
+        self.take_over(scenes=False)
+        self.keepalive(force=True)
+        for t in THEMES:
+            t0 = time.time()
+            self.status["theme_now"] = THEMES[t]
+            if not self.frames(t, THEME_LENGTH, t0, t0 + 6):
+                break
+        self.status["theme_now"] = None
+        if not game_id:
+            self.release()
+
+    def test_device(self, dev_id, game_id):
+        """Wave a rainbow along one device for 4 s so you can see which it is."""
+        d = next((x for x in self.pixels if x.id == dev_id and x.ok), None)
+        if not d or not self.shows.get(dev_id):
+            return
+        was_active = d.active
+        self.safe(d.take_over)
+        show = self.shows[dev_id]
+        t0 = time.time()
+        while time.time() - t0 < 4:
+            self.safe(d.frame, show.x_rainbow(time.time() - t0, 4))
+            time.sleep(1 / FPS)
+        if not was_active and not game_id and not self.theme["on"]:
+            self.safe(d.release)

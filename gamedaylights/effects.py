@@ -1,0 +1,401 @@
+"""Pixel animations for strings/strips/trees (Twinkly, WLED, the browser preview).
+
+Every pattern is a function of time `s` and each LED's height `y` (0 bottom .. 1 top) and angle `a`
+(0..1 round the tree). A strip on a roofline gets y = position along it, so "fill up the tree" becomes
+"fill along the strip". Ported unchanged from the original game-day script: the look was tuned on a
+real tree (smooth stripes, no black gaps, soft glints), so change with care.
+Colours are (r, g, b, w).
+"""
+import math
+import random
+
+from . import colors
+from .colors import mix, scale
+
+class Show:
+    """Draws frames. Every pattern is a function of time + each LED's height (y) and angle (a)."""
+
+    def __init__(self, layout, palette=None):
+        self.t, self.sparkle = layout, [0.0] * layout.n
+        self.use(palette or colors.DEFAULT)
+
+    def use(self, p):
+        """Switch team colours (ours, or the opponent's for their scores)."""
+        self.base, self.accent, self.spark, self.blend = p["base"], p["accent"], p["spark"], p.get("blend", False)
+
+    def team(self, s):
+        out = []
+        for i in range(self.t.n):
+            # two green stripes spiralling slowly up through navy
+            ph = (self.t.a[i] * 2 + self.t.y[i] * 1.5 - s * 0.15) % 1
+            k = math.cos(ph * 2 * math.pi)
+            w = min(1.0, max(0.0, (k - 0.2) / 0.5)); w = w * w * (3 - 2 * w)   # smooth 0..1 across the stripe edge
+            if self.blend:     # colours that mix well (gold + gold): glide straight from one to the other
+                c = mix(self.base, self.accent, w)
+            else:         # colours that don't (blue + red = pink): dim softly through dark instead of blinking
+                c = scale(self.base, 1 - 2 * w) if w < 0.5 else scale(self.accent, 2 * w - 1)
+            if random.random() < 0.0007:      # ~3 a second across the tree
+                self.sparkle[i] = 1.0
+            if self.sparkle[i] > 0:           # soft glint: fades up then down over ~1 s, at 60% brightness
+                k = 1 - abs(self.sparkle[i] * 2 - 1)
+                c = mix(c, scale(self.spark, 0.6), k); self.sparkle[i] -= 0.05
+            out.append(c)
+        return out
+
+    def touchdown(self, s, length):
+        out = []
+        for i in range(self.t.n):
+            y = self.t.y[i]
+            if s < 2.5:      # green fills the tree from the bottom up, fast
+                c = self.accent if y < s / 2.0 else scale(self.base, 0.3)
+            elif s < length - 3:  # strobe: green/navy flip with a rising white wave
+                flip = int(s * 8) % 2
+                c = self.accent if (flip ^ (self.t.a[i] > 0.5)) else self.base
+                wave = (s * 1.2) % 1
+                if abs(y - wave) < 0.06:
+                    c = (200, 255, 200, 255)
+            else:            # settle back
+                p = (s - (length - 3)) / 3
+                c = scale(self.accent, 1 - 2 * p) if p < 0.5 else scale(self.base, 2 * p - 1)
+            out.append(c)
+        return out
+
+    def kickoff(self, s, length):
+        """Game on! Ball launched up the tree, a burst of flashes and sparkles, then spinning stripes settle."""
+        out = []
+        for i in range(self.t.n):
+            y, a = self.t.y[i], self.t.a[i]
+            if s < 2:                       # the kick: a bright ball climbing to the top, team base below it
+                h = s / 2 * 1.05
+                c = (0, 0, 0, 255) if abs(y - h) < 0.04 else self.accent if abs(y - h) < 0.1 else scale(self.base, 0.3)
+            elif s < 6:                     # burst: whole tree flips accent / base 4x a second, white sparkles
+                c = self.accent if int((s - 2) * 4) % 2 == 0 else self.base
+                if random.random() < 0.05:
+                    c = (0, 0, 0, 255)
+            elif s < length - 1.5:          # fast spinning stripes
+                ph = (a * 3 + y - s * 1.5) % 1
+                c = self.accent if ph < 0.35 else self.base
+            else:                           # settle into the base colour
+                c = self.base
+            out.append(c)
+        return out
+
+    def field_goal(self, s, length):
+        # three green pulses, each shooting up the tree like a kick through the uprights
+        p = s % (length / 3)
+        return [self.accent if abs(self.t.y[i] - p / (length / 3) * 1.2) < 0.15 else scale(self.base, 0.5)
+                for i in range(self.t.n)]
+
+    def pulse(self, s, length):
+        k = math.sin(math.pi * s / length)
+        return [scale(self.accent, k) for _ in range(self.t.n)]
+
+    def victory(self, s, length):
+        out = []
+        for i in range(self.t.n):
+            h = (self.t.a[i] + self.t.y[i] * 0.5 - s * 0.4) % 1
+            c = self.accent if h < 0.33 else self.base if h < 0.66 else self.spark
+            if random.random() < 0.01:
+                c = (255, 255, 255, 255)
+            out.append(c)
+        return out
+
+    # ---- Christmas themes (r, g, b, w). Each is a function of time + LED position ----
+    def x_candy(self, s, length):        # candy cane: red and white stripes spiralling up
+        return [(255, 0, 0, 0) if ((self.t.a[i] + self.t.y[i] * 2 - s * 0.3) % 0.5) < 0.25 else (0, 0, 0, 180)
+                for i in range(self.t.n)]
+
+    def x_warm(self, s, length):         # classic warm white, each bulb twinkling gently on its own
+        return [(40, 12, 0, int(140 + 100 * math.sin(s * (1.5 + (i * 7919 % 13) / 10) + i))) for i in range(self.t.n)]
+
+    def x_vintage(self, s, length):      # old-fashioned big bulbs: red, green, blue, orange, gold, each fixed
+        pal = [(255, 0, 0, 0), (0, 200, 0, 0), (0, 40, 255, 0), (255, 70, 0, 0), (255, 140, 0, 40)]
+        out = []
+        for i in range(self.t.n):
+            c = pal[(i * 31) % len(pal)]
+            k = 0.75 + 0.25 * math.sin(s * 2 + i * 1.7)
+            out.append(scale(c, k))
+        return out
+
+    def x_snow(self, s, length):         # snowfall: flakes drifting down through midnight blue
+        out = []
+        for i in range(self.t.n):
+            col = int(self.t.a[i] * 24)               # 24 columns round the tree, each with its own flake
+            fall = (s * (0.12 + (col * 37 % 10) / 80) + col * 0.37) % 1.2
+            c = (0, 4, 30, 0)
+            if abs(self.t.y[i] - (1.1 - fall)) < 0.04:
+                c = (20, 20, 30, 230)
+            out.append(c)
+        return out
+
+    def x_garland(self, s, length):      # green tree, gold garland winding up, red ornaments, warm star on top
+        out = []
+        for i in range(self.t.n):
+            y, a = self.t.y[i], self.t.a[i]
+            if y > 0.93:
+                c = scale((255, 120, 0, 200), 0.8 + 0.2 * math.sin(s * 3))
+            elif abs(((a + y * 3) % 1) - (s * 0.05 % 1)) < 0.05 or abs(((a + y * 3) % 1) - ((s * 0.05 + 0.5) % 1)) < 0.05:
+                c = (255, 110, 0, 30)
+            elif i % 11 == 0:
+                c = (255, 0, 0, 0)
+            else:
+                c = (0, 110, 10, 0)
+            out.append(c)
+        return out
+
+    def x_aurora(self, s, length):       # northern lights: slow green / teal / violet waves
+        out = []
+        for i in range(self.t.n):
+            v = math.sin(self.t.y[i] * 6 + s * 0.8 + math.sin(self.t.a[i] * 6.28 + s * 0.3) * 2)
+            u = math.sin(self.t.a[i] * 12.6 - s * 0.5)
+            out.append((int(max(0, u) * 120), int(140 + 100 * v), int(90 + 90 * u), 0))
+        return out
+
+    def x_rainbow(self, s, length):      # festive rainbow sweeping up the tree
+        out = []
+        for i in range(self.t.n):
+            h = (self.t.y[i] * 0.8 + self.t.a[i] * 0.2 - s * 0.25) % 1
+            r, g, b = (max(0, math.cos((h - o) * 2 * math.pi)) for o in (0, 1 / 3, 2 / 3))
+            out.append((int(255 * r), int(255 * g), int(255 * b), 0))
+        return out
+
+    def x_fire(self, s, length):         # yule log: flames licking up from the bottom
+        out = []
+        for i in range(self.t.n):
+            y, a = self.t.y[i], self.t.a[i]
+            h = 0.55 + 0.25 * math.sin(a * 18 + s * 5) * math.sin(a * 7 - s * 3.3) + 0.1 * random.random()
+            k = max(0.0, 1 - y / max(h, 0.05))
+            out.append((int(255 * min(1, k * 1.4)), int(130 * k * k), 0, int(40 * k ** 3)))
+        return out
+
+    def x_icicles(self, s, length):      # icicles: cold white drips sliding down from the top
+        out = []
+        for i in range(self.t.n):
+            col = int(self.t.a[i] * 30)
+            drop = 1 - ((s * 0.35 + col * 0.61) % 1.4)
+            d = self.t.y[i] - drop
+            c = (0, 20, 60, 10)
+            if 0 <= d < 0.12:
+                k = 1 - d / 0.12
+                c = (int(60 * k), int(120 * k), int(255 * k), int(200 * k))
+            out.append(c)
+        return out
+
+    def x_ornaments(self, s, length):    # bulbs popping on in random colours and fading, all over
+        if not hasattr(self, "orn"):
+            self.orn = [(0.0, (0, 0, 0, 0))] * self.t.n
+        pal = [(255, 0, 0, 0), (0, 220, 0, 0), (0, 40, 255, 0), (255, 120, 0, 0), (180, 0, 255, 0), (0, 0, 0, 255)]
+        out = []
+        for i in range(self.t.n):
+            t0, c = self.orn[i]
+            if s - t0 > 1.6 or t0 > s:
+                if random.random() < 0.02:
+                    self.orn[i] = (s, random.choice(pal)); t0, c = self.orn[i]
+            k = max(0.0, 1 - (s - t0) / 1.6) if 0 <= s - t0 else 0
+            out.append(scale(c, k))
+        return out
+
+    def x_sleigh(self, s, length):       # Santa's sleigh: a gold comet circling up the tree, glitter trail behind
+        out = []
+        head = (s * 0.09) % 1.0           # height of the sleigh
+        ang = (s * 0.5) % 1.0             # angle round the tree
+        for i in range(self.t.n):
+            y, a = self.t.y[i], self.t.a[i]
+            back = (ang - a) % 1.0        # how far behind the sleigh (in turns)
+            dy = abs(y - (head - back * 0.09 / 0.5))
+            c = (0, 3, 15, 0)
+            if dy < 0.08 and back < 0.85:
+                k = 1 - back / 0.85
+                c = (int(255 * k), int(150 * k), 0, int(220 * k if back < 0.05 else 60 * k * random.random()))
+            out.append(c)
+        return out
+
+    def x_present(self, s, length):      # wrapped present: green paper, red ribbon round and over, sparkles
+        out = []
+        for i in range(self.t.n):
+            y, a = self.t.y[i], self.t.a[i]
+            ribbon = abs(y - 0.5) < 0.06 or min(abs(a - 0.25), abs(a - 0.75)) < 0.04
+            c = (255, 0, 0, 0) if ribbon else (0, 140, 20, 0)
+            if random.random() < 0.004:
+                c = (255, 170, 0, 255)
+            out.append(c)
+        return out
+
+    def x_starburst(self, s, length):    # light pours down from the star in waves of gold and white
+        out = []
+        for i in range(self.t.n):
+            y = self.t.y[i]
+            if y > 0.93:
+                out.append((255, 150, 0, 255)); continue
+            w = ((1 - y) - s * 0.45) % 0.5
+            k = max(0.0, 1 - w / 0.15)
+            out.append((int(255 * k), int(120 * k), 0, int(160 * k * k)))
+        return out
+
+    def x_frost(self, s, length):        # frost: icy blue with shimmering white glints
+        out = []
+        for i in range(self.t.n):
+            k = 0.6 + 0.4 * math.sin(s * 0.7 + self.t.y[i] * 4 + self.t.a[i] * 6.28)
+            c = (0, int(60 * k), int(200 * k), int(30 * k))
+            if random.random() < 0.02:
+                c = (80, 120, 255, 255)
+            out.append(c)
+        return out
+
+    def x_fireworks(self, s, length):    # New Year's: bursts blooming in random spots round the tree
+        if not hasattr(self, "fw") or s < 0.06:
+            self.fw = []
+        if random.random() < 0.15:
+            self.fw.append((s, random.random(), 0.2 + random.random() * 0.75,
+                            random.choice([(255, 0, 0, 0), (0, 255, 0, 0), (0, 60, 255, 0), (255, 150, 0, 0),
+                                           (200, 0, 255, 0), (0, 0, 0, 255)])))
+        self.fw = [f for f in self.fw if s - f[0] < 1.5]
+        out = []
+        for i in range(self.t.n):
+            y, a = self.t.y[i], self.t.a[i]
+            c = (0, 0, 0, 0)
+            for t0, fa, fy, col in self.fw:
+                r = (s - t0) * 0.25
+                da = min(abs(a - fa), 1 - abs(a - fa)) * 2.2
+                d = math.hypot(da, y - fy)
+                if abs(d - r) < 0.06:
+                    c = scale(col, 1 - (s - t0) / 1.5)
+            out.append(c)
+        return out
+
+    def x_gingerbread(self, s, length):  # gingerbread house: warm brown-orange with white icing zigzags
+        out = []
+        for i in range(self.t.n):
+            y, a = self.t.y[i], self.t.a[i]
+            zig = abs(((a * 16) % 2) - 1) * 0.05           # zigzag icing lines every so often up the tree
+            icing = any(abs(y - (b + zig)) < 0.022 for b in (0.18, 0.42, 0.66, 0.88))
+            c = (0, 0, 0, 230) if icing else (200, 55, 0, 0)
+            if not icing and i % 17 == 0:                    # gumdrops
+                c = [(255, 0, 0, 0), (0, 200, 0, 0), (255, 140, 0, 0)][(i // 17) % 3]
+            out.append(c)
+        return out
+
+    def x_rudolph(self, s, length):      # Rudolph: a glowing red nose dashing round a dim, starry tree
+        out = []
+        ang, hy = (s * 0.35) % 1, 0.5 + 0.35 * math.sin(s * 0.6)
+        for i in range(self.t.n):
+            y, a = self.t.y[i], self.t.a[i]
+            d = math.hypot(min(abs(a - ang), 1 - abs(a - ang)) * 2.2, y - hy)
+            c = (0, 2, 12, 0)
+            if random.random() < 0.01:
+                c = (0, 0, 0, 120)
+            if d < 0.22:
+                k = (1 - d / 0.22) ** 0.7 * (0.7 + 0.3 * math.sin(s * 9))
+                c = (int(255 * k), 0, 0, 0)
+            out.append(c)
+        return out
+
+    def x_snowglobe(self, s, length):    # snow globe: shaken, the snow swirls up, then slowly settles
+        out = []
+        phase = s % 10                                     # shake every 10 s
+        for i in range(self.t.n):
+            y, a = self.t.y[i], self.t.a[i]
+            seed = (i * 7919) % 1000 / 1000
+            if phase < 2.5:                                # swirling up
+                h = (seed + phase * 0.5 + a * 0.3) % 1
+            else:                                          # settling down
+                h = max(0.0, seed - (phase - 2.5) * 0.12 * (0.5 + seed))
+            c = (0, 10, 60, 0)
+            if abs(y - h) < 0.06 and (i % 2 == 0):
+                c = (30, 30, 50, 220)
+            out.append(c)
+        return out
+
+    def x_tinsel(self, s, length):       # tinsel: silver and gold glitter shimmering fast
+        out = []
+        for i in range(self.t.n):
+            k = random.random() ** 3
+            gold = (i // 5) % 2
+            out.append((int(255 * k), int(140 * k), 0, int(60 * k)) if gold else (int(40 * k), int(60 * k), int(90 * k), int(255 * k)))
+        return out
+
+    def x_holly(self, s, length):        # holly: deep green with clusters of red berries glowing in turn
+        out = []
+        for i in range(self.t.n):
+            if i % 9 in (0, 1):
+                k = 0.4 + 0.6 * max(0, math.sin(s * 1.5 - i * 0.05))
+                out.append((int(255 * k), 0, 0, 0))
+            else:
+                out.append((0, 70 + int(30 * math.sin(s + self.t.y[i] * 3)), 5, 0))
+        return out
+
+    def x_chase(self, s, length):        # old theatre marquee: red, green, white chasing along the string
+        pal = [(255, 0, 0, 0), (0, 220, 0, 0), (0, 0, 0, 255)]
+        step = int(s * 6)
+        return [pal[(i + step) % 3] if (i + step) % 6 < 3 else scale(pal[(i + step) % 3], 0.15) for i in range(self.t.n)]
+
+    def x_bubbles(self, s, length):      # 1950s bubble lights: coloured bubbles rising up
+        out = []
+        pal = [(255, 0, 0, 0), (0, 220, 0, 0), (0, 60, 255, 0), (255, 140, 0, 0), (200, 0, 255, 0)]
+        for i in range(self.t.n):
+            col = int(self.t.a[i] * 20)
+            c = scale(pal[col % 5], 0.12)
+            for b in range(3):
+                h = (s * (0.15 + (col % 4) * 0.03) + b / 3 + col * 0.17) % 1
+                if abs(self.t.y[i] - h) < 0.035:
+                    c = pal[col % 5]
+            out.append(c)
+        return out
+
+    def x_silentnight(self, s, length):  # silent night: deep blue, slow warm candle-glows coming and going
+        out = []
+        for i in range(self.t.n):
+            k = max(0.0, math.sin(s * (0.3 + (i * 13 % 7) / 20) + i * 2.1)) ** 6
+            out.append((int(10 + 200 * k), int(60 * k), int(40 * (1 - k)), int(120 * k)))
+        return out
+
+    def x_spotlight(self, s, length):    # searchlight: a gold beam sweeping round a green tree
+        out = []
+        beam = (s * 0.3) % 1
+        for i in range(self.t.n):
+            d = min(abs(self.t.a[i] - beam), 1 - abs(self.t.a[i] - beam))
+            k = max(0.0, 1 - d / 0.12)
+            base = (0, 50, 5, 0)
+            out.append(tuple(int(b + (g - b) * k) for b, g in zip(base, (255, 150, 0, 200))))
+        return out
+
+    def fade(self, s, length):
+        k = max(0.0, 1 - s / length)
+        return [scale(self.base, k) for _ in range(self.t.n)]
+
+    def goal(self, s, length):
+        """Hockey goal: the red goal lamp spins round the tree, then a touchdown-style burst in team colours."""
+        if s >= 3:
+            return self.touchdown(s - 3 + 2.5, length - 0.5)   # skip the fill: straight into the strobe
+        out = []
+        beam = (s * 1.6) % 1
+        for i in range(self.t.n):
+            d = min(abs(self.t.a[i] - beam), 1 - abs(self.t.a[i] - beam))
+            k = max(0.0, 1 - d / 0.18)
+            out.append(mix(scale(self.base, 0.25), (255, 0, 0, 0), k))
+        return out
+
+
+THEMES = {"x_candy": "Candy cane", "x_warm": "Warm white", "x_vintage": "Vintage bulbs", "x_snow": "Snowfall",
+          "x_garland": "Garland & star", "x_aurora": "Northern lights", "x_rainbow": "Rainbow", "x_fire": "Yule log",
+          "x_icicles": "Icicles", "x_ornaments": "Ornaments", "x_sleigh": "Santa's sleigh", "x_present": "Wrapped present",
+          "x_starburst": "Starburst", "x_frost": "Frost", "x_fireworks": "Fireworks", "x_gingerbread": "Gingerbread",
+          "x_rudolph": "Rudolph", "x_snowglobe": "Snow globe", "x_tinsel": "Tinsel", "x_holly": "Holly",
+          "x_chase": "Theatre marquee", "x_bubbles": "Bubble lights", "x_silentnight": "Silent night",
+          "x_spotlight": "Searchlight"}
+THEME_LENGTH = 15   # only matters for the demo loop; themes run until changed
+
+
+class Effect:
+    """One named event effect.
+    pixels: Show method name; length: seconds; hue: how many times Hue team lights flash accent/base;
+    sparkle: Hue sparkle afterwards; room: flashes on 'flash on scores' lights (0 = not a score)."""
+
+    def __init__(self, pixels, length, hue=3, sparkle=False, room=0, label=""):
+        self.pixels, self.length, self.hue, self.sparkle, self.room, self.label = pixels, length, hue, sparkle, room, label
+
+
+COMMON = {
+    "win": Effect("victory", 120, hue=12, sparkle=True, label="Win"),
+    "loss": Effect("fade", 8, hue=0, label="Loss"),
+}

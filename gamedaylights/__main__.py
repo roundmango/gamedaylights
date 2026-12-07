@@ -1,0 +1,62 @@
+"""python -m gamedaylights [serve | discover | test EFFECT]
+
+  serve     (default) run the lights and the web page (PORT, default 8080)
+  discover  list lights found on the network
+  test      play one effect on the configured lights, e.g.  test nfl:td  or  test nhl:goal
+
+Data (config, state) lives in $GAMEDAYLIGHTS_DATA, default ./data.
+"""
+import json
+import os
+import sys
+import time
+
+from . import colors, discovery
+from .config import Config, State
+from .engine import Engine
+from .leagues import LEAGUES
+from .server import App, serve
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    cmd = argv[0] if argv else "serve"
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__)
+        return
+    if cmd == "discover":
+        print(json.dumps(discovery.all_devices(), indent=2))
+        return
+    cfg, state = Config(), State()
+    engine = Engine(cfg, state)
+    if cmd == "test":
+        lid, _, kind = (argv[1] if len(argv) > 1 else "nfl:td").partition(":")
+        lg = LEAGUES[lid]
+        engine.load_devices()
+        key = next((k for k in cfg["teams"] if k.startswith(lid + ":")), None)
+        lg.teams()
+        pal = colors.palette(key)
+        engine.use(pal)
+        engine.take_over()
+        try:
+            for d in engine.scenes:
+                d.team(pal)
+            engine.team_frames(time.time() + 4)
+            engine.play(lg, kind, pal, pal)
+            engine.team_frames(time.time() + 4)
+        finally:
+            engine.release()
+        return
+    if cmd != "serve":
+        print(__doc__)
+        sys.exit(2)
+    port = int(os.environ.get("PORT") or 8080)
+    try:
+        serve(App(cfg, state, engine), port)
+    except OSError as e:
+        sys.exit(f"can't start the web page on port {port}: {e}")
+    engine.run_forever()
+
+
+if __name__ == "__main__":
+    main()

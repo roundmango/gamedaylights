@@ -1,0 +1,239 @@
+"""Philips Hue (bridge CLIP v2 API).
+
+Each light gets a role in the setup wizard:
+  team   team colours while the game is on (gradient lights get a team gradient), flashes + sparkle on scores
+  flash  left alone, except a quick flash in team colours on scores (only if it is on at the time)
+Team lights are saved before the game and put back exactly afterwards.
+"""
+import threading
+import time
+import urllib.error
+
+from ..colors import srgb_to_xy
+from ..util import http_json, log
+from .base import SceneDriver
+
+
+def _api(host, key, path, body=None):
+    r = http_json(f"https://{host}/clip/v2/resource/{path}", body, method="PUT" if body is not None else "GET",
+                  headers={"hue-application-key": key}, insecure=True)
+    return r["data"]
+
+
+class Hue(SceneDriver):
+    type = "hue"
+
+    def __init__(self, cfg, state):
+        super().__init__(cfg, state)
+        self.host, self.key = cfg.get("host"), cfg.get("key")
+        roles = cfg.get("lights") or {}
+        self.team_ids = [i for i, r in roles.items() if r == "team"]
+        self.flash_ids = [i for i, r in roles.items() if r == "flash"]
+        self.caps = {}   # light id -> {"gradient": bool, "sparkle": bool, "effects": bool}
+        self.gen, self.flashing, self.home = 0, False, None
+
+    def req(self, path, body=None):
+        return _api(self.host, self.key, path, body)
+
+    def start(self):
+        if not self.key:
+            self.ok, self.error = False, "not paired"
+            return
+        try:
+            lights = {l["id"]: l for l in self.req("light")}
+            for i in self.team_ids + self.flash_ids:
+                l = lights.get(i)
+                if not l:
+                    continue
+                fx = (l.get("effects") or {}).get("effect_values") or (l.get("effects") or {}).get("status_values") or []
+                self.caps[i] = {"gradient": "gradient" in l, "color": "color" in l, "effects": "effects" in l,
+                                "sparkle": "sparkle" in fx}
+            missing = [i for i in self.team_ids + self.flash_ids if i not in self.caps]
+            self.team_ids = [i for i in self.team_ids if i in self.caps]
+            self.flash_ids = [i for i in self.flash_ids if i in self.caps and self.caps[i]["color"]]
+            self.ok, self.error = True, (f"{len(missing)} light(s) no longer on the bridge" if missing else None)
+            log(f"hue {self.host}: {len(self.team_ids)} team light(s), {len(self.flash_ids)} flash-on-score light(s)")
+        except Exception as e:
+            self.ok, self.error = False, f"{type(e).__name__}: {e}"
+            log(f"hue {self.host}: unavailable ({self.error})")
+
+    # ---- helpers ----
+    def put(self, ids, body_for):
+        for n, i in enumerate(ids):
+            body = body_for(i, n)
+            if body is None:
+                continue
+            try:
+                self.req(f"light/{i}", body)
+            except Exception as e:
+                log("hue error:", e)
+
+    @staticmethod
+    def grad(cols):
+        return {"points": [{"color": {"xy": srgb_to_xy(c)}} for c in cols], "mode": "segmented_palette"}
+
+    def look(self, i, n, cols, duration, effect=None):
+        """Body that shows cols on light i: a gradient if it can, else one colour (alternating per light)."""
+        body = {"dynamics": {"duration": duration}}
+        if self.caps[i]["gradient"]:
+            body["gradient"] = self.grad(cols)
+        else:
+            body["color"] = {"xy": srgb_to_xy(cols[n % len(cols)])}
+        if self.caps[i]["effects"]:
+            body["effects"] = {"effect": effect if (effect and self.caps[i]["sparkle"]) else "no_effect"}
+        return body
+
+    # ---- take over / give back ----
+    def take_over(self):
+        if not self.ok or self.active:
+            return
+        if self.saved is None:   # else: never restored (restart mid-game), the saved state is still the real one
+            saved = {}
+            for i in self.team_ids:
+                l = self.req(f"light/{i}")[0]
+                saved[i] = {"on": l["on"]["on"], "bri": l.get("dimming", {}).get("brightness", 100),
+                            "xy": l.get("color", {}).get("xy"),
+                            "mirek": (l.get("color_temperature") or {}).get("mirek"),
+                            "points": (l.get("gradient") or {}).get("points") or [],
+                            "mode": (l.get("gradient") or {}).get("mode"),
+                            "effect": (l.get("effects") or {}).get("status", "no_effect")}
+            self.saved = saved
+            log(f"{self.name}: saved {len(saved)} light(s)")
+        self.active = True
+
+    def team(self, palette):
+        self.home = palette
+        if not self.active:
+            return
+        b, a = palette["hue"]
+        self.put(self.team_ids, lambda i, n: dict(self.look(i, n, [b, a, b, a, b], 400),
+                                                  on={"on": True}, dimming={"brightness": 100}))
+
+    def release(self):
+        self.gen += 1
+        if self.saved and not self.ok:
+            return   # bridge unreachable: keep what we saved and try again later
+        if self.saved:
+            for i, s in self.saved.items():
+                body = {"dimming": {"brightness": max(s["bri"], 1)}, "dynamics": {"duration": 1000}}
+                if self.caps.get(i, {}).get("effects", s["effect"] != "no_effect"):
+                    body["effects"] = {"effect": s["effect"] or "no_effect"}
+                if s["points"]:
+                    body["gradient"] = {"points": s["points"], **({"mode": s["mode"]} if s["mode"] else {})}
+                elif s["mirek"]:
+                    body["color_temperature"] = {"mirek": s["mirek"]}
+                elif s["xy"]:
+                    body["color"] = {"xy": s["xy"]}
+                try:
+                    self.req(f"light/{i}", body)
+                    self.req(f"light/{i}", {"on": {"on": s["on"]}})
+                except Exception as e:
+                    log("hue error:", e)
+            self.saved = None
+            log(f"{self.name}: lights back to how they were")
+        self.active = False
+
+    def interrupt(self):
+        self.gen += 1
+        if self.active and self.home:
+            self.team(self.home)
+
+    # ---- effects ----
+    def effect(self, eff, palette, home):
+        if not self.ok or not self.active:
+            return
+        self.home = home
+        self.gen += 1
+        threading.Thread(target=self._effect, args=(eff, palette, self.gen), daemon=True).start()
+        if eff.room:
+            threading.Thread(target=self._flash, args=(eff.room, palette), daemon=True).start()
+
+    def _effect(self, eff, palette, gen):
+        b, a = palette["hue"]
+        live = lambda: gen == self.gen
+        end = time.time() + eff.length
+        if eff.pixels == "fade":   # loss: dim slowly
+            self.put(self.team_ids, lambda i, n: {"dimming": {"brightness": 15},
+                                                  "dynamics": {"duration": int(eff.length * 1000)}})
+            return
+        for k in range(eff.hue):   # alternate the whole light between accent and base
+            if not live():
+                return
+            c = a if k % 2 == 0 else b
+            self.put(self.team_ids, lambda i, n: self.look(i, 0, [c] * 5, 0))
+            time.sleep(0.45)
+        if eff.sparkle and live():   # then sparkle in the accent colour for the rest of it
+            self.put(self.team_ids, lambda i, n: self.look(i, n, [a, b, a, b, a], 400, effect="sparkle"))
+            while time.time() < end and live():
+                time.sleep(0.5)
+        if live() and self.home:
+            self.team(self.home)
+
+    def _flash(self, times, palette):
+        """'Flash on scores' lights that are on: a quick flash in team colours, then straight back."""
+        if self.flashing:
+            return
+        self.flashing = True
+        try:
+            b, a = palette["hue"]
+            before = {}
+            for i in self.flash_ids:
+                l = self.req(f"light/{i}")[0]
+                if l["on"]["on"]:
+                    ct = l.get("color_temperature") or {}
+                    before[i] = {"dimming": {"brightness": l["dimming"]["brightness"]}, "dynamics": {"duration": 600},
+                                 **({"color_temperature": {"mirek": ct["mirek"]}} if ct.get("mirek_valid")
+                                    else {"color": {"xy": l["color"]["xy"]}})}
+            for k in range(times):
+                for i in before:
+                    self.req(f"light/{i}", {"color": {"xy": srgb_to_xy(a if k % 2 == 0 else b)},
+                                            "dimming": {"brightness": 100}, "dynamics": {"duration": 0}})
+                time.sleep(0.5)
+            for i, body in before.items():
+                self.req(f"light/{i}", body)
+        except Exception as e:
+            log("hue flash error:", e)
+        finally:
+            self.flashing = False
+
+    def status(self):
+        return dict(super().status(), team_lights=len(self.team_ids), flash_lights=len(self.flash_ids))
+
+
+# ---- setup wizard helpers ----
+def probe(host):
+    c = http_json(f"https://{host}/api/0/config", timeout=3, insecure=True)
+    return {"type": "hue", "host": host, "name": c.get("name") or "Hue bridge", "model": c.get("modelid", ""),
+            "bridge_id": c.get("bridgeid", "")}
+
+
+def pair(host, app_name="gamedaylights"):
+    """One attempt. Returns the app key, or None if the link button hasn't been pressed yet."""
+    r = http_json(f"https://{host}/api", {"devicetype": f"{app_name}#server", "generateclientkey": True},
+                  method="POST", insecure=True)[0]
+    if "success" in r:
+        return r["success"]["username"]
+    if r.get("error", {}).get("type") == 101:
+        return None
+    raise RuntimeError(r.get("error", {}).get("description", "pairing failed"))
+
+
+def list_lights(host, key):
+    """Lights with their room, for the role picker."""
+    lights = _api(host, key, "light")
+    rooms = {}
+    for r in _api(host, key, "room"):
+        for c in r.get("children", []):
+            rooms[c["rid"]] = r["metadata"]["name"]
+    out = []
+    for l in lights:
+        out.append({"id": l["id"], "name": l["metadata"]["name"], "room": rooms.get(l["owner"]["rid"], ""),
+                    "gradient": "gradient" in l, "color": "color" in l, "on": l["on"]["on"]})
+    return sorted(out, key=lambda l: (l["room"] or "~", l["name"]))
+
+
+def identify(host, key, light_id):
+    try:
+        _api(host, key, f"light/{light_id}", {"identify": {"action": "identify"}})
+    except urllib.error.HTTPError:   # older firmware: blink it instead
+        _api(host, key, f"light/{light_id}", {"alert": {"action": "breathe"}})

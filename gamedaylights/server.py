@@ -1,0 +1,287 @@
+"""Web UI + JSON API (stdlib http.server). Meant for your home network only: there is no login."""
+import json
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import __version__, colors, discovery
+from .config import DELAY_PRESETS
+from .drivers import TYPES
+from .drivers import hue as hue_drv
+from .effects import THEMES
+from .leagues import LEAGUES
+from .util import log
+
+WEB = Path(__file__).parent / "web"
+STATIC = {"/": "index.html", "/setup": "setup.html", "/app.css": "app.css", "/common.js": "common.js",
+          "/index.js": "index.js", "/setup.js": "setup.js", "/favicon.svg": "favicon.svg"}
+CTYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
+
+
+class App:
+    """What the request handler needs: config, state, engine, plus background jobs (pairing, scans)."""
+
+    def __init__(self, cfg, state, engine):
+        self.cfg, self.state, self.engine = cfg, state, engine
+        self.pairing = {}   # device id -> {"state": "waiting"|"paired"|"error"|"timeout", "msg", "until"}
+        self.scan = {"running": False, "found": [], "at": 0}
+
+    # ---- devices ----
+    def add_device(self, body):
+        t, host = body.get("type"), (body.get("host") or "").strip()
+        if t not in TYPES:
+            raise ValueError("unknown device type")
+        if t != "preview" and not host:
+            raise ValueError("host needed")
+        for d in self.cfg["devices"]:
+            if d["type"] == t and d.get("host") == host and t != "preview":
+                return d
+        d = {"id": uuid.uuid4().hex[:8], "type": t, "name": body.get("name") or "", "enabled": True}
+        if host:
+            d["host"] = host
+        if t == "hue":
+            d["lights"] = {}
+        if t == "preview":
+            d["leds"] = int(body.get("leds") or 200)
+            d["layout"] = {"turns": 7}
+            d["name"] = d["name"] or "Preview (in this page)"
+        if t == "wled":
+            d["layout"] = {"turns": 1, "reverse": False}
+        with self.cfg.lock:
+            self.cfg["devices"].append(d)
+            self.cfg.save()
+        self.engine.reload = True
+        return d
+
+    def update_device(self, body):
+        d = self.cfg.device(body.get("id"))
+        if not d:
+            raise ValueError("no such device")
+        with self.cfg.lock:
+            for k in ("name", "enabled", "brightness", "layout", "lights", "udp_port", "leds"):
+                if k in body:
+                    d[k] = body[k]
+            self.cfg.save()
+        self.engine.reload = True
+        return d
+
+    def remove_device(self, dev_id):
+        with self.cfg.lock:
+            self.cfg["devices"] = [d for d in self.cfg["devices"] if d["id"] != dev_id]
+            self.cfg.save()
+        self.engine.reload = True
+
+    def start_pair(self, dev_id):
+        d = self.cfg.device(dev_id)
+        if not d or d["type"] != "hue":
+            raise ValueError("not a Hue bridge")
+        job = {"state": "waiting", "msg": "Press the round button on top of the bridge now...", "until": time.time() + 60}
+        self.pairing[dev_id] = job
+
+        def run():
+            while time.time() < job["until"]:
+                try:
+                    key = hue_drv.pair(d["host"])
+                except Exception as e:
+                    job.update(state="error", msg=f"Couldn't reach the bridge: {e}")
+                    return
+                if key:
+                    with self.cfg.lock:
+                        d["key"] = key
+                        self.cfg.save()
+                    self.engine.reload = True
+                    job.update(state="paired", msg="Paired!")
+                    log(f"hue {d['host']}: paired")
+                    return
+                time.sleep(2)
+            job.update(state="timeout", msg="The button wasn't pressed in time. Try again.")
+        threading.Thread(target=run, daemon=True).start()
+        return job
+
+    def run_scan(self):
+        if self.scan["running"]:
+            return
+        self.scan["running"] = True
+
+        def run():
+            try:
+                self.scan["found"] = discovery.all_devices()
+            except Exception as e:
+                log("scan error:", e)
+            finally:
+                self.scan.update(running=False, at=time.time())
+        threading.Thread(target=run, daemon=True).start()
+
+    # ---- status for the phone page ----
+    def status(self):
+        e, cfg = self.engine, self.cfg
+        g = e.status["game"]
+        t = time.time()
+        lid = g["league"] if g else (cfg["teams"][0].split(":")[0] if cfg["teams"] else "nfl")
+        lg = LEAGUES.get(lid, LEAGUES["nfl"])
+        at = e.status["last_score_at"]
+        return {
+            "version": __version__, "setup_done": cfg["setup_done"],
+            "game": g, "league": lid, "delay": cfg.delay(lid), "feed_lag": self.state.feed_lag(lid),
+            "last_score": e.status["last_score"], "ago": int(t - at) if at else None,
+            "hist": [[round(t - a, 1), c, p] for a, c, p in e.status["hist"]],
+            "muted": bool(self.state["muted"]), "cal": e.status["cal_msg"], "pending_taps": len(e.status["taps"]),
+            "tap_label": lg.tap_label, "tap_help": lg.tap_help, "period_label": lg.period_label,
+            "theme": cfg["theme"], "theme_now": e.status["theme_now"], "themes": THEMES,
+            "playing": e.status["playing"],
+            "devices": [d.status() for d in e.devices],
+            "has_pixels": any(d.kind == "pixels" for d in e.devices),
+            "teams": cfg["teams"], "test_buttons": {l.id: l.test_buttons for l in LEAGUES.values()},
+        }
+
+    def teams(self, league):
+        lg = LEAGUES[league]
+        mine = self.cfg["teams"]
+        return [dict(t, on=t["key"] in mine, rank=(mine.index(t["key"]) if t["key"] in mine else None),
+                     base=colors.rgbw_to_css(colors.palette(t["key"])["base"]),
+                     accent=colors.rgbw_to_css(colors.palette(t["key"])["accent"]))
+                for t in lg.teams()]
+
+
+def make_handler(app):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "gamedaylights"
+
+        def log_message(self, *a):
+            pass
+
+        def reply(self, body, code=200, ctype="application/json"):
+            b = body if isinstance(body, bytes) else (body.encode() if isinstance(body, str) else json.dumps(body).encode())
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b)
+
+        def redirect(self, to):
+            self.send_response(302)
+            self.send_header("Location", to)
+            self.end_headers()
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            p = u.path
+            try:
+                if p == "/" and not app.cfg["setup_done"]:
+                    return self.redirect("/setup")
+                if p in STATIC:
+                    f = WEB / STATIC[p]
+                    return self.reply(f.read_bytes(), ctype=CTYPES[f.suffix])
+                if p == "/api/status":
+                    return self.reply(app.status())
+                if p == "/api/config":
+                    return self.reply(dict(app.cfg.public(), presets=DELAY_PRESETS,
+                                           leagues=[{"id": l.id, "name": l.name} for l in LEAGUES.values()]))
+                if p == "/api/teams":
+                    return self.reply({"teams": app.teams(q.get("league", "nfl"))})
+                if p == "/api/preview":
+                    return self.reply({"devices": [{"id": d.id, "name": d.name, "colors": d.last,
+                                                    "y": [round(v, 3) for v in d.y], "a": [round(v, 3) for v in d.a]}
+                                                   for d in app.engine.pixels if d.type == "preview" and d.ok]})
+                if p == "/api/scan":
+                    return self.reply({"running": app.scan["running"], "found": app.scan["found"], "at": app.scan["at"]})
+                if p == "/api/hue/pair":
+                    return self.reply(app.pairing.get(q.get("id"), {"state": "idle"}))
+                if p == "/api/hue/lights":
+                    d = app.cfg.device(q.get("id"))
+                    if not d or not d.get("key"):
+                        return self.reply({"error": "not paired"}, 400)
+                    roles = d.get("lights") or {}
+                    return self.reply({"lights": [dict(l, role=roles.get(l["id"], "none"))
+                                                  for l in hue_drv.list_lights(d["host"], d["key"])]})
+                return self.reply({"error": "not found"}, 404)
+            except Exception as e:
+                log("web error:", self.path, type(e).__name__, e)
+                return self.reply({"error": str(e)}, 500)
+
+        def do_POST(self):
+            p = urlparse(self.path).path
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+            except Exception:
+                return self.reply({"error": "bad JSON"}, 400)
+            try:
+                return self.reply(self.post(p, body) or {"ok": True})
+            except ValueError as e:
+                return self.reply({"error": str(e)}, 400)
+            except Exception as e:
+                log("web error:", p, type(e).__name__, e)
+                return self.reply({"error": str(e)}, 500)
+
+        def post(self, p, b):
+            e, cfg = app.engine, app.cfg
+            if p == "/api/scan":
+                app.run_scan()
+            elif p == "/api/probe":
+                found = discovery.probe_host(b.get("host", "").strip())
+                if not found:
+                    raise ValueError("No Twinkly, WLED or Hue bridge answered at that address.")
+                return {"device": found}
+            elif p == "/api/devices/add":
+                return {"device": app.add_device(b)}
+            elif p == "/api/devices/update":
+                return {"device": app.update_device(b)}
+            elif p == "/api/devices/remove":
+                app.remove_device(b.get("id"))
+            elif p == "/api/devices/test":
+                e.request("test:" + str(b.get("id")))
+            elif p == "/api/hue/pair":
+                return app.start_pair(b.get("id"))
+            elif p == "/api/hue/identify":
+                d = cfg.device(b.get("id"))
+                hue_drv.identify(d["host"], d["key"], b.get("light"))
+            elif p == "/api/teams":
+                teams = [t for t in b.get("teams", []) if isinstance(t, str) and t.split(":")[0] in LEAGUES]
+                cfg.update(teams=list(dict.fromkeys(teams)))
+                log("teams now:", ", ".join(cfg["teams"]) or "none")
+            elif p == "/api/settings":
+                for k in ("celebrate_opp", "pregame_minutes", "after_win_hours", "setup_done", "shuffle_minutes"):
+                    if k in b:
+                        cfg[k] = b[k]
+                cfg.save()
+                if b.get("delay_preset") in DELAY_PRESETS:
+                    cfg.apply_preset(b["delay_preset"])
+            elif p == "/api/delay":
+                cfg.set_delay(b.get("league") or "default", b["v"])
+            elif p == "/api/tap":
+                return {"msg": e.tap()}
+            elif p == "/api/saw":
+                return {"msg": e.saw_score()}
+            elif p == "/api/theme":
+                v = b.get("v")
+                cfg.update(theme=v if (v in THEMES or v == "shuffle") else None)
+                if e.status["game"] and v in THEMES:   # game lights are on: show it once as a preview
+                    e.request(v)
+                    return {"msg": f"Previewing {THEMES[v]} now. It takes over when the game's over."}
+                e.request("stop")   # cut short whatever's showing so the change is instant
+                if cfg["theme"] and e.status["game"]:
+                    return {"msg": "Saved. It starts when the game's over."}
+            elif p == "/api/play":
+                if b.get("league") in LEAGUES:
+                    e.request(f"play:{b['league']}:{b.get('kind')}")
+            elif p in ("/api/mute", "/api/unmute", "/api/stop", "/api/demo"):
+                e.request(p[5:])
+            else:
+                raise ValueError("unknown action")
+
+    return Handler
+
+
+def serve(app, port, host="0.0.0.0"):
+    """Bind now (so a busy port fails at startup) and serve in a background thread."""
+    srv = ThreadingHTTPServer((host, port), make_handler(app))
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    log(f"web page on http://{host if host != '0.0.0.0' else 'localhost'}:{port}")
+    return srv

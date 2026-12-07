@@ -1,0 +1,61 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Set up game-day lights</title><link rel=stylesheet href="/app.css"><link rel=icon href="/favicon.svg"></head><body>
+<h1>Set up <a href="/" id=home>Game page</a></h1>
+<div class=steps id=steps><div></div><div></div><div></div><div></div></div>
+
+<!-- 1: lights -->
+<section id=step-lights>
+  <div class=card>
+    <h2>Your lights</h2>
+    <div class=note>Twinkly, WLED and Philips Hue on your network show up here. Add the ones you want to light up on game day.</div>
+    <div id=found></div>
+    <button id=rescan class=ghost>Scan again</button>
+    <details style="margin-top:8px"><summary class=note>Not found? Add by IP address</summary>
+      <div class=row style="margin-top:8px"><input type=text id=manual placeholder="192.168.1.50"><button class=small id=manualadd>Add</button></div>
+      <div class=note style="margin-top:6px">Running in Docker? Scanning needs <code>network_mode: host</code>.</div>
+    </details>
+  </div>
+  <div class=card>
+    <h2>Added</h2>
+    <div id=devices><div class=note>Nothing yet.</div></div>
+    <button id=addpreview class=ghost>No lights handy? Add an on-screen preview string</button>
+  </div>
+  <button class=go data-next=1>Next: teams</button>
+</section>
+
+<!-- 2: teams -->
+<section id=step-teams class=hidden>
+  <div class=card>
+    <h2>Your teams</h2>
+    <div class=note>Tap the teams that get game-day lights. If two play at the same time, the lower number wins.</div>
+    <div class=chips id=picked></div>
+    <div class=tabs id=leaguetabs></div>
+    <div class=teams id=teamgrid></div>
+    <label class=check><input type=checkbox id=opp> Celebrate opponent scores too (in their colours)</label>
+  </div>
+  <div class=row><button class=ghost data-next=0>Back</button><button class=go data-next=2>Next: TV delay</button></div>
+</section>
+
+<!-- 3: delay -->
+<section id=step-delay class=hidden>
+  <div class=card>
+    <h2>How do you watch?</h2>
+    <div class=note>TV is behind the real game, and how far depends on how you watch. Lights fire when the score is on <i>your</i> screen, not before. Pick the closest:</div>
+    <div id=presets style="margin-top:8px"></div>
+    <div class=note style="margin-top:8px">Fine-tune it during a game: tap <b>Snap!</b> (or <b>Puck drop!</b>) on the game page the instant you see it on TV, on 2-3 plays. The app matches your taps to the play-by-play and sets the delay to the second.</div>
+  </div>
+  <div class=row><button class=ghost data-next=1>Back</button><button class=go data-next=3>Next</button></div>
+</section>
+
+<!-- 4: done -->
+<section id=step-done class=hidden>
+  <div class=card>
+    <h2>All set</h2>
+    <div id=summary class=note></div>
+    <label class=check>Lights come on <input type=number id=pregame min=0 max=240 style="width:80px"> minutes before the game</label>
+  </div>
+  <div class=row><button class=ghost data-next=2>Back</button><button class=go id=finish>Go to the game page</button></div>
+</section>
+<div id=toast></div>
+<script src="/common.js"></script><script src="/setup.js"></script>
+</body></html>

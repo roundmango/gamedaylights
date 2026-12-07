@@ -1,0 +1,124 @@
+"""Settings (what the user chose) and state (what the app remembers between restarts).
+
+Both live in the data directory, outside the repo: $GAMEDAYLIGHTS_DATA, else ./data.
+  config.json  devices, teams, TV delay, theme ... (written by the setup wizard and the phone page)
+  state.json   learned feed lag, light states saved before a game, muted game ...
+Files are written owner-only because config.json holds the Hue app key.
+"""
+import copy
+import json
+import os
+import threading
+from pathlib import Path
+
+from .util import log, write_json_private
+
+DELAY_PRESETS = {   # seconds from the real play until it is on your screen
+    "antenna": {"label": "Antenna (over the air)", "delay": 6},
+    "cable": {"label": "Cable / satellite box", "delay": 10},
+    "livetv": {"label": "Live TV app (YouTube TV, Hulu Live, Sling ...)", "delay": 35},
+    "streaming": {"label": "Streaming service (Peacock, Prime, ESPN+ ...)", "delay": 45},
+}
+
+DEFAULT_CONFIG = {
+    "version": 1,
+    "setup_done": False,
+    "devices": [],          # see drivers/__init__.py for each type's fields
+    "teams": [],            # "league:ABBR", priority order (first wins when two play at once)
+    "celebrate_opp": True,  # opponent scores get the same effects in their colours
+    "pregame_minutes": 60,
+    "after_win_hours": 2,
+    "delay_preset": None,
+    "delay": {"default": 40.0},   # per league ("nfl": 41.0 ...) once calibrated, else default
+    "theme": None,          # None | "shuffle" | a theme id
+    "shuffle_minutes": 5,
+}
+
+DEFAULT_STATE = {
+    "feed_lag": {},     # league -> seconds the ESPN scoreboard trails the real play
+    "snap_cal_at": {},  # league -> when the delay was last set by a snap / puck-drop tap
+    "muted": None,      # game id switched off from the phone
+    "saved": {},        # device id -> how it was before we took it over
+}
+
+
+def data_dir():
+    return Path(os.environ.get("GAMEDAYLIGHTS_DATA") or Path.cwd() / "data")
+
+
+class Store:
+    """A JSON file with defaults, a lock and save()."""
+
+    def __init__(self, path, defaults):
+        self.path, self.lock = Path(path), threading.RLock()
+        self.data = copy.deepcopy(defaults)
+        try:
+            with open(self.path) as f:
+                self.data.update(json.load(f))
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            log(f"could not read {self.path} ({e}); starting from defaults")
+
+    def __getitem__(self, k):
+        return self.data[k]
+
+    def get(self, k, default=None):
+        return self.data.get(k, default)
+
+    def __setitem__(self, k, v):
+        with self.lock:
+            self.data[k] = v
+
+    def update(self, **kw):
+        with self.lock:
+            self.data.update(kw)
+            self.save()
+
+    def save(self):
+        with self.lock:
+            try:
+                write_json_private(self.path, self.data)
+            except Exception as e:
+                log(f"could not save {self.path}: {e}")
+
+
+class Config(Store):
+    def __init__(self, path=None):
+        super().__init__(path or data_dir() / "config.json", DEFAULT_CONFIG)
+
+    def delay(self, league):
+        d = self.data["delay"]
+        return float(d.get(league, d.get("default", 40.0)))
+
+    def set_delay(self, league, seconds):
+        with self.lock:
+            self.data["delay"][league] = round(max(0.0, min(180.0, float(seconds))), 1)
+            self.save()
+
+    def apply_preset(self, preset):
+        p = DELAY_PRESETS[preset]
+        with self.lock:   # a new preset resets every league's calibration to the preset value
+            self.data["delay"] = {"default": float(p["delay"])}
+            self.data["delay_preset"] = preset
+            self.save()
+
+    def device(self, dev_id):
+        return next((d for d in self.data["devices"] if d["id"] == dev_id), None)
+
+    def public(self):
+        """Config for the browser: everything except secrets."""
+        out = copy.deepcopy(self.data)
+        for d in out["devices"]:
+            if "key" in d:
+                d["paired"] = bool(d.pop("key"))
+            d.pop("clientkey", None)
+        return out
+
+
+class State(Store):
+    def __init__(self, path=None):
+        super().__init__(path or data_dir() / "state.json", DEFAULT_STATE)
+
+    def feed_lag(self, league):
+        return float(self.data["feed_lag"].get(league, 8.0))

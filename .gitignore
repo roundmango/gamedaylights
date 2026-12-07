@@ -1,0 +1,10 @@
+state.json
+hue.json
+*.key
+.env
+__pycache__/
+data/
+.DS_Store
+*.egg-info/
+build/
+dist/

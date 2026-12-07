@@ -1,0 +1,46 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Game-day lights</title><link rel=stylesheet href="/app.css"><link rel=icon href="/favicon.svg"></head><body>
+<h1>Game-day lights <a href="/setup">Settings</a></h1>
+<div class=sub id=game>Loading...</div>
+<canvas class="preview hidden" id=preview></canvas>
+
+<div class=card id=calcard>
+  <button class=go id=tap>Snap!</button>
+  <div class=note id=cal>Tap the instant you see the ball snapped on TV. Do it on 2-3 plays: each one sets the delay.</div>
+</div>
+
+<div class=card>
+  <div class=note>Or drag until this clock matches the game clock on your TV (works while the clock is running)</div>
+  <div class=big id=clk>--:--</div>
+  <input type=range id=sl min=0 max=120 step=1>
+  <div class=row><button id=minus>-1s</button><div class=big id=delay style="flex:1;font-size:28px">-</div><button id=plus>+1s</button></div>
+  <div class=note>TV delay. Saved when you let go of the slider.</div>
+</div>
+
+<div class=card>
+  <button class=go id=saw>I just saw the score on TV!</button>
+  <div class=note id=last>Tap this the moment a score happens on your TV. The delay is set from when the live feed had it.</div>
+</div>
+
+<div class=card>
+  <h2>Teams</h2>
+  <div class=chips id=myteams></div>
+  <a href="/setup#teams">Change teams</a>
+</div>
+
+<div class="card hidden" id=themecard>
+  <h2>Between games</h2>
+  <div class=note id=thnow>Pick a look. It stays on until you change it; game days take over and it comes back after.</div>
+  <div class=grid2 id=themes style="margin-top:8px"></div>
+  <div class=row><button id=th_shuffle>Shuffle</button><button id=th_off class=warn>Off</button></div>
+</div>
+
+<div class=card>
+  <div class=note>Try it on the lights</div>
+  <div class=grid2 id=tests style="margin-top:6px"></div>
+  <div class=row style="margin-top:6px"><button id=demo>Theme demo</button><button class=warn id=stop>Stop</button></div>
+  <button class=warn id=mute>Lights off for this game</button>
+</div>
+<div id=toast></div>
+<script src="/common.js"></script><script src="/index.js"></script>
+</body></html>
