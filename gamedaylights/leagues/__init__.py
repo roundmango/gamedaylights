@@ -125,6 +125,12 @@ class NBA(League):
         return p.scoring
 
 
+
+class WNBA(NBA):
+    """Same idea as the NBA (lead changes, runs, buzzer-beaters, not every basket). Nothing here depends on
+    quarter length (10 minutes in the WNBA): buzzer-beaters come from the clock hitting zero."""
+    id, name, path = "wnba", "WNBA", "basketball/wnba"
+
 def _leader(g):
     return "us" if g["us"] > g["them"] else "them" if g["them"] > g["us"] else None
 
@@ -213,7 +219,7 @@ INTERNATIONAL = [("fifa.world", "World Cup"), ("fifa.wwc", "Women's World Cup"),
                  ("fifa.olympics", "Olympics (men)"), ("fifa.w.olympics", "Olympics (women)"),
                  ("fifa.friendly", "Friendlies (men)"), ("fifa.friendly.w", "Friendlies (women)")]
 
-LEAGUES = {l.id: l for l in [NFL(), NCAAF(), NHL(), NBA(), MLB()] + [Soccer(c, n) for c, n in SOCCER]
+LEAGUES = {l.id: l for l in [NFL(), NCAAF(), NHL(), NBA(), WNBA(), MLB()] + [Soccer(c, n) for c, n in SOCCER]
            + [Soccer(c, n, "International soccer") for c, n in INTERNATIONAL]}
 
 

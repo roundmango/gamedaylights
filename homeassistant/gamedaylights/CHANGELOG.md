@@ -2,6 +2,18 @@
 
 Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
 
+## Unreleased
+
+- **WNBA**, with the same basketball rules as the NBA: lead changes, big runs and buzzer-beaters, not every
+  basket.
+- **Skip a game or pause everything** from the phone page, for when you're away or not watching: skip the
+  next game, or pause for 1 day, 3 days, a week, or until you turn it back on. While paused, the app
+  leaves every light alone, themes included.
+- Once set up, the setup page becomes **Settings**: tabs for Lights, Teams, TV delay and More, and one
+  **Done** button. "Change teams" goes straight to your teams.
+- Stopping the app (Docker, the Home Assistant add-on, Ctrl-C) now puts every light back before it exits.
+- Test buttons no longer make the tree blink back to its own mode for a second while a theme is on.
+
 ## 0.4.0: Home Assistant lights
 
 - **Any light Home Assistant controls** can now celebrate: Zigbee (ZHA or Zigbee2MQTT), Z-Wave, Matter,

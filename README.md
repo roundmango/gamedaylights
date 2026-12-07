@@ -23,14 +23,14 @@ team-colour stripes run on your lights. Between games, pick an ambient theme.
   - Any light in Home Assistant: Zigbee (ZHA or Zigbee2MQTT), Z-Wave, Matter and more.
   - An on-screen virtual tree, to try it without any hardware.
 - **Leagues:**
-  - NFL, college football, NHL, NBA, MLB.
+  - NFL, college football, NHL, NBA, WNBA, MLB.
   - Soccer: Premier League, MLS, NWSL, LaLiga, Bundesliga, Serie A, Ligue 1, Champions League.
   - International soccer: men's and women's World Cups and qualifying, Euros, Copa América, Gold Cup,
     Nations Leagues, Olympics and friendlies. Penalty-shootout wins count as wins.
 - **Each sport celebrates its own way:**
   - Football: touchdowns and field goals.
   - Hockey: the goal lamp.
-  - Basketball: lead changes, big runs and buzzer-beaters (not every basket).
+  - Basketball (NBA, WNBA): lead changes, big runs and buzzer-beaters (not every basket).
   - Baseball: runs, home runs and grand slams.
 - **Set per team:** the whole game for one team, just a short win celebration for another; which lights
   each team uses; and a different TV delay for teams you watch differently (antenna for one, a stream
