@@ -1,5 +1,5 @@
 name: GamedayLights
-version: "0.2.0"   # must match gamedaylights.__version__ (the image tag pulled from GHCR)
+version: "0.3.0"   # must match gamedaylights.__version__ (the image tag pulled from GHCR)
 slug: gamedaylights
 description: Your lights celebrate when your team scores, timed to your TV (Twinkly, WLED, Hue, Govee, Nanoleaf)
 url: https://github.com/roundmango/gamedaylights
