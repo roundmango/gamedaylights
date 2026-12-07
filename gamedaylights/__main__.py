@@ -9,6 +9,7 @@ Data (config, state) lives in $GAMEDAYLIGHTS_DATA, default ./data.
 """
 import json
 import os
+import signal
 import sys
 import time
 
@@ -17,6 +18,7 @@ from .config import Config, State
 from .engine import Engine
 from .leagues import LEAGUES
 from .server import App, serve
+from .util import log
 
 
 def main(argv=None):
@@ -60,7 +62,15 @@ def main(argv=None):
         serve(App(cfg, state, engine), port)
     except OSError as e:
         sys.exit(f"can't start the web page on port {port}: {e}")
-    engine.run_forever()
+    # docker stop / Home Assistant stopping the add-on / Ctrl-C: give every light back before exiting
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+    try:
+        engine.run_forever()
+    except (KeyboardInterrupt, SystemExit):
+        pass
+    finally:
+        log("stopping: giving the lights back")
+        engine.release()
 
 
 if __name__ == "__main__":

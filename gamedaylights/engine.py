@@ -298,7 +298,7 @@ class Engine:
                         for d in self.scenes:
                             self.safe(d.team, pal)
                         self.play(lg, kind, opp if kind.startswith("opp_") else pal, pal)
-                        self.release()
+                        self.release(pixels=not self.theme["on"])   # a theme keeps the tree: no blink back to its own mode
 
             # ---- scoreboard ----
             if now >= next_poll:
@@ -421,12 +421,11 @@ class Engine:
             if mode == "wins":
                 if queue and queue[0][0] <= now:
                     _, k = queue.pop(0)
-                    self.release()   # pause any theme so the lights are saved as they really are
-                    self.take_over(ids=ids)
+                    self.take_over(ids=ids)   # a running theme keeps the tree (its real state is already saved)
                     for d in self.scenes:
                         self.safe(d.team, home)
                     self.play(league, k, opp_pal if k.startswith("opp_") else home, home)
-                    self.release()
+                    self.release(pixels=not self.theme["on"])
                     if k in ("win", "win_short"):   # (anything else was a test button)
                         game_id, self.status["game"] = None, None
                     continue

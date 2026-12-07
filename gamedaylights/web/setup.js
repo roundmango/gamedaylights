@@ -6,6 +6,7 @@ function go(i) {
   STEPS.forEach((s, j) => $('step-' + s).classList.toggle('hidden', j !== i));
   [...$('steps').children].forEach((d, j) => d.classList.toggle('done', j <= i));
   history.replaceState(null, '', '#' + STEPS[i]);
+  [...$('settabs').children].forEach((b, j) => b.classList.toggle('on', j === i));
   if (STEPS[i] === 'teams') showTeams();
   if (STEPS[i] === 'done') summary();
   window.scrollTo(0, 0);
@@ -328,6 +329,10 @@ $('finish').onclick = async () => { await api('settings', {setup_done: true}); l
   await loadConfig();
   await loadStatus();
   $('home').classList.toggle('hidden', !cfg.setup_done);
+  // Set up already: this is the settings page (tabs, one Done button) rather than the first-run wizard.
+  document.body.classList.toggle('edit', !!cfg.setup_done);
+  if (cfg.setup_done) { $('title').textContent = 'Settings'; document.title = 'Game-day lights settings'; }
+  document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => go(+b.dataset.tab)));
   renderDevices(); renderPresets();
   const i = STEPS.indexOf(location.hash.slice(1));
   go(i >= 0 ? i : 0);
