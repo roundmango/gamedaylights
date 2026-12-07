@@ -2,7 +2,7 @@
 
 Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
 
-## Unreleased
+## 0.4.1: WNBA, more soccer, pause when you're away, settings page
 
 - **More soccer:** Eredivisie, Primeira Liga, Scottish Premiership, Belgian Pro League, Süper Lig,
   Championship, Liga MX, Brasileirão, Argentina's Liga Profesional, Europa League, Conference League, and
