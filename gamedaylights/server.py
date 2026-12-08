@@ -280,7 +280,7 @@ def make_handler(app):
                 cfg.update(teams=list(dict.fromkeys(teams)))
                 log("teams now:", ", ".join(cfg["teams"]) or "none")
             elif p == "/api/settings":
-                for k in ("celebrate_opp", "pregame_minutes", "after_win_hours", "setup_done", "shuffle_minutes"):
+                for k in ("celebrate_opp", "flags", "pregame_minutes", "after_win_hours", "setup_done", "shuffle_minutes"):
                     if k in b:
                         cfg[k] = b[k]
                 cfg.save()

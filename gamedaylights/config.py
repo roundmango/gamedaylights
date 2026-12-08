@@ -27,6 +27,7 @@ DEFAULT_CONFIG = {
     "devices": [],          # see drivers/__init__.py for each type's fields
     "teams": [],            # "league:ABBR", priority order (first wins when two play at once)
     "celebrate_opp": True,  # opponent scores get the same effects in their colours
+    "flags": False,         # football: a yellow flag effect for penalties, red for coach's challenges
     "pregame_minutes": 60,
     "after_win_hours": 2,
     "delay_preset": None,

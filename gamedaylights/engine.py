@@ -135,6 +135,7 @@ class Engine:
     def play(self, league, kind, pal, home):
         """Run one event effect on every device, in `pal` colours, then back to `home`."""
         eff = league.effect(kind)
+        pal = eff.palette(pal)
         log(f"playing {kind} ({eff.length}s)")
         self.status["playing"] = eff.label or kind
         self.keepalive(force=True)
@@ -276,6 +277,7 @@ class Engine:
         prev_g, memo, home, opp_pal, league = None, {}, None, None, None
         mode, win_kind, ids = "all", "win", None   # this game's team settings (see config.TEAM_DEFAULTS)
         pending, used_plays, next_pbp = [], set(), 0
+        flagged, next_flags = set(), 0   # flag plays already handled (wallclock, kind)
         last_state, next_poll = None, 0
         while True:
             now = time.time()
@@ -363,8 +365,11 @@ class Engine:
                     prev_g, memo = g, {}   # scores already on the board when we start aren't new
                     pending.clear(); queue.clear()
                     last_state = g["state"]
-                    try:   # plays already on the feed (e.g. after a restart) can't be new scores
-                        used_plays.update(p.t for p in league.plays(g["id"]) if p.scoring)
+                    flagged.clear()
+                    try:   # plays already on the feed (e.g. after a restart) can't be new scores or flags
+                        known = league.plays(g["id"])
+                        used_plays.update(p.t for p in known if p.scoring)
+                        flagged.update((p.t, league.flag_kind(p)) for p in known if league.flag_kind(p))
                     except Exception:
                         pass
                     try:
@@ -443,6 +448,26 @@ class Engine:
                                     f"{'now showing in %.0fs' % (when - now) if was_queued else 'already shown'}")
                             elif now - pd["at"] > 240:
                                 pending.remove(pd)
+                    if (self.cfg["flags"] and league.has_flags and mode == "all" and g["state"] == "in"
+                            and now >= next_flags):
+                        next_flags = now + 8
+                        try:
+                            fl = [(p, league.flag_kind(p)) for p in league.plays(game_id)]
+                        except Exception:
+                            fl = []
+                        for p, k in fl:
+                            if not k or (p.t, k) in flagged:
+                                continue
+                            flagged.add((p.t, k))
+                            # ESPN posts a play ~40-80 s after it happens. A penalty shows ~5 s after the snap
+                            # on TV, or as soon as we know (about when the ref announces it). A challenge is
+                            # added to the play when the review ends, so that one shows when it's posted.
+                            when = max(now, p.t + delay + 5) if k == "flag" else now
+                            if k == "flag" and now > p.t + delay + 90:
+                                log(f"  flag too old to show ({p.text[:60]})")
+                                continue
+                            log(f"{k}: {p.text.strip()[:70]}, showing it in {when - now:.0f}s")
+                            queue.append((when, k)); queue.sort()
                     if g["final"] and not finished:
                         finished = True
                         won = g["won"] if g.get("won") is not None else g["us"] > g["them"]   # a draw fades out like a loss

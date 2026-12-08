@@ -1,7 +1,7 @@
 """Sports leagues. Each maps score changes to effects and knows how to calibrate the TV delay."""
 import datetime
 
-from ..effects import Effect
+from ..effects import RED_FLAG, YELLOW_FLAG, Effect
 from ..util import http_json, log
 from .espn import League
 
@@ -17,11 +17,26 @@ class NFL(League):
         "pat": Effect("pulse", 2.5, hue=2, label="Extra point"),
         "two": Effect("pulse", 4, hue=3, room=2, label="Two-point / safety"),
         "kickoff": Effect("kickoff", 10, hue=7, label="Kickoff"),
+        "flag": Effect("flag", 5, hue=2, label="Penalty flag", color=YELLOW_FLAG),
+        "challenge": Effect("flag", 7, hue=4, label="Challenge flag", color=RED_FLAG),
     }
     opp_length = {"td": 12, "fg": 5, "pat": 2, "two": 3}
     # seconds from the snap until the score is visible on TV (ball crosses the line / kick goes through)
     after_play = {"td": 6, "fg": 4, "pat": 3, "two": 5}
-    test_buttons = [("td", "Touchdown"), ("fg", "Field goal"), ("kickoff", "Kickoff"), ("opp_td", "Their touchdown")]
+    test_buttons = [("td", "Touchdown"), ("fg", "Field goal"), ("kickoff", "Kickoff"), ("opp_td", "Their touchdown"),
+                    ("flag", "Penalty flag"), ("challenge", "Challenge flag")]
+    has_flags = True
+
+    def flag_kind(self, p):
+        """'challenge' for a coach's challenge, 'flag' for a penalty, else None. Scoring plays are left to
+        the score effect (a flag on the extra point isn't worth a second show)."""
+        if p.scoring:
+            return None
+        if "challenged" in p.text.lower():
+            return "challenge"
+        if "PENALTY" in p.text.upper() or p.type in ("penalty", "pen"):
+            return "flag"
+        return None
 
     def classify(self, delta):
         return "td" if delta >= 6 else "fg" if delta == 3 else "two" if delta == 2 else "pat"

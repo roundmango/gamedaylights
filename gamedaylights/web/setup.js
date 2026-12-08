@@ -200,6 +200,7 @@ const leagueName = (id) => (cfg.leagues.find((l) => l.id === id) || {name: id}).
 
 async function showTeams() {
   $('opp').checked = cfg.celebrate_opp;
+  $('flags').checked = !!cfg.flags;
   buildLeaguePicker();
   league = league || (cfg.teams[0] || 'nfl').split(':')[0];
   $('leaguesel').value = league;
@@ -294,6 +295,7 @@ async function saveTeams(list) {
   renderPicked(); renderGrid();
 }
 $('opp').onchange = (e) => api('settings', {celebrate_opp: e.target.checked});
+$('flags').onchange = (e) => api('settings', {flags: e.target.checked});
 
 // ---------- delay ----------
 function renderPresets() {

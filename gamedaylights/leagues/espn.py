@@ -45,6 +45,7 @@ class League:
     opp_length = {}            # kind -> shorter length for opponent scores
     after_play = {}            # kind -> seconds from the play's wallclock until the score is visible on TV
     test_buttons = []          # [(kind, label)] for the phone page
+    has_flags = False          # flag_kind() spots penalty / challenge flags in the play-by-play
 
     def __init__(self):
         self._teams, self._lock = None, threading.Lock()
@@ -95,6 +96,10 @@ class League:
     def is_tap_play(self, p):
         """Plays a calibration tap can be matched to."""
         return True
+
+    def flag_kind(self, p):
+        """Flag effect for a play ('flag', 'challenge') or None. Leagues without flags: always None."""
+        return None
 
     # ---- ESPN ----
     def url(self, what, query=""):

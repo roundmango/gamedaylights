@@ -80,6 +80,25 @@ class Show:
             out.append(c)
         return out
 
+    def flag(self, s, length):
+        """Flag on the play (accent = the flag's colour): it's tossed and drops down the tree, waves gently
+        (no strobe), then the team colours come back."""
+        out = []
+        for i in range(self.t.n):
+            y, a = self.t.y[i], self.t.a[i]
+            if s < 1.0:                     # the toss: a band of flag colour dropping from the top
+                h = 1.05 - s * 1.1
+                c = self.accent if abs(y - h) < 0.08 else scale(self.base, 0.35)
+            elif s < 1.4:                   # it lands: the whole tree fills
+                c = mix(scale(self.base, 0.35), self.accent, (s - 1.0) / 0.4)
+            elif s < length - 1.5:          # waving: soft ripples of brightness, never dark
+                k = 0.7 + 0.3 * math.sin((y * 2 + a) * 2 * math.pi - s * 4)
+                c = scale(self.accent, k)
+            else:                           # back to the team colours
+                c = mix(self.accent, self.base, (s - (length - 1.5)) / 1.5)
+            out.append(c)
+        return out
+
     def field_goal(self, s, length):
         # three green pulses, each shooting up the tree like a kick through the uprights
         p = s % (length / 3)
@@ -391,8 +410,19 @@ class Effect:
     pixels: Show method name; length: seconds; hue: how many times Hue team lights flash accent/base;
     sparkle: Hue sparkle afterwards; room: flashes on 'flash on scores' lights (0 = not a score)."""
 
-    def __init__(self, pixels, length, hue=3, sparkle=False, room=0, label=""):
+    def __init__(self, pixels, length, hue=3, sparkle=False, room=0, label="", color=None):
         self.pixels, self.length, self.hue, self.sparkle, self.room, self.label = pixels, length, hue, sparkle, room, label
+        self.color = color   # fixed colour instead of the team's: ((r, g, b, w) for LEDs, (r, g, b) for bulbs)
+
+    def palette(self, pal):
+        """The colours to play it in: the team's, or the team's with this effect's own colour as the accent."""
+        if not self.color:
+            return pal
+        return dict(pal, accent=self.color[0], blend=False, hue=(pal["hue"][0], self.color[1]))
+
+
+YELLOW_FLAG = ((255, 150, 0, 0), (255, 190, 0))
+RED_FLAG = ((255, 0, 0, 0), (255, 0, 0))
 
 
 COMMON = {
