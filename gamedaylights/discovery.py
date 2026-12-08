@@ -4,6 +4,7 @@
   WLED     mDNS _wled._tcp
   Hue      mDNS _hue._tcp, plus the discovery.meethue.com cloud lookup
   Nanoleaf mDNS _nanoleafapi._tcp
+  Hue Sync Box  mDNS _huesync._tcp
   Home Assistant  mDNS _home-assistant._tcp (or, inside the add-on, the one we run in)
   Govee    LAN API multicast scan (needs "LAN Control" on in the Govee app)
 
@@ -158,6 +159,10 @@ def nanoleaf(timeout=2.0):
     return [{"type": "nanoleaf", "host": d["ip"], "name": d["name"]} for d in mdns("_nanoleafapi._tcp.local", timeout)]
 
 
+def syncbox(timeout=2.0):
+    return [{"type": "syncbox", "host": d["ip"], "name": d["name"]} for d in mdns("_huesync._tcp.local", timeout)]
+
+
 def govee(timeout=2.0):
     from .drivers.govee import discover
     return discover(timeout)
@@ -189,7 +194,7 @@ def all_devices(timeout=2.5):
     """Everything we can find, probed for details (name, LED count). Runs the scans in parallel."""
     from .drivers import PROBES
     with concurrent.futures.ThreadPoolExecutor(8) as ex:
-        scans = [ex.submit(f, timeout) for f in (twinkly, wled, hue, nanoleaf, govee, homeassistant, sonos)]
+        scans = [ex.submit(f, timeout) for f in (twinkly, wled, hue, nanoleaf, govee, homeassistant, sonos, syncbox)]
         found = []
         for s in scans:
             try:
@@ -207,7 +212,7 @@ def _probe(probes, d):
         return dict(d, error=str(e))
 
 
-def probe_host(host, types=("twinkly", "wled", "hue", "nanoleaf", "govee", "homeassistant", "sonos")):
+def probe_host(host, types=("twinkly", "wled", "hue", "nanoleaf", "govee", "homeassistant", "sonos", "syncbox")):
     """What is at this IP? For devices added by hand."""
     from .drivers import PROBES
     name = urllib.parse.urlsplit(host if "//" in host else "//" + host).hostname or host   # URL / host:port

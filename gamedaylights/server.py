@@ -79,7 +79,7 @@ class App:
         if not d:
             raise ValueError("no such device")
         with self.cfg.lock:
-            for k in ("name", "enabled", "brightness", "layout", "lights", "udp_port", "leds", "role", "volume", "speakers"):
+            for k in ("name", "enabled", "brightness", "layout", "lights", "udp_port", "leds", "role", "volume", "speakers", "when"):
                 if k in body:
                     d[k] = body[k]
             self.cfg.save()
@@ -93,7 +93,8 @@ class App:
         self.engine.reload = True
 
     PAIR_HELP = {"hue": "Press the round button on top of the bridge now...",
-                 "nanoleaf": "Hold the power button on the controller for 5-7 seconds, until the lights flash..."}
+                 "nanoleaf": "Hold the power button on the controller for 5-7 seconds, until the lights flash...",
+                 "syncbox": "Hold the button on the front of the Sync Box for 3 seconds, until it blinks green..."}
 
     def start_pair(self, dev_id):
         """Hue bridge or Nanoleaf: keep asking for a key for 60 s while the user presses the button."""

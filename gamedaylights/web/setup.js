@@ -19,8 +19,8 @@ async function loadStatus() {
 }
 
 // ---------- lights ----------
-const TYPE_NAMES = {twinkly: 'Twinkly', wled: 'WLED', hue: 'Hue bridge', nanoleaf: 'Nanoleaf', govee: 'Govee', homeassistant: 'Home Assistant', preview: 'On-screen preview', sonos: 'Sonos speaker'};
-const SCENE_TYPES = ['hue', 'govee', 'homeassistant', 'sonos'];   // no per-LED test pattern for these
+const TYPE_NAMES = {twinkly: 'Twinkly', wled: 'WLED', hue: 'Hue bridge', nanoleaf: 'Nanoleaf', govee: 'Govee', homeassistant: 'Home Assistant', preview: 'On-screen preview', sonos: 'Sonos speaker', syncbox: 'Hue Sync Box'};
+const SCENE_TYPES = ['hue', 'govee', 'homeassistant', 'sonos', 'syncbox'];   // no per-LED test pattern for these
 
 async function scan() {
   $('found').innerHTML = '<div class=note style="margin:10px 0">Looking for lights...</div>';
@@ -76,7 +76,7 @@ function renderDevices() {
     const st = devStatus[d.id];
     const el = document.createElement('div'); el.className = 'dev';
     const dot = !st ? '' : st.ok ? 'ok' : 'bad';
-    const info = st ? (st.ok ? (st.leds ? st.leds + ' LEDs' : (st.type === 'hue' || st.type === 'homeassistant') ? `${st.team_lights} team, ${st.flash_lights} flash light(s)` : st.type === 'govee' ? (st.role === 'flash' ? 'flashes on scores' : 'team colours') : 'connected') : (st.error || 'not connected')) : '';
+    const info = st ? (st.ok ? (st.leds ? st.leds + ' LEDs' : (st.type === 'hue' || st.type === 'homeassistant') ? `${st.team_lights} team, ${st.flash_lights} flash light(s)${st.tv_lights ? `, ${st.tv_lights} TV backlight(s)` : ''}` : st.type === 'govee' ? (st.role === 'flash' ? 'flashes on scores' : 'team colours') : 'connected') : (st.error || 'not connected')) : '';
     el.innerHTML = `<div class=head><span class="dot ${dot}"></span><b>${esc(d.name || st?.name || TYPE_NAMES[d.type])}</b>
         ${!SCENE_TYPES.includes(d.type) ? '<button class="small test">Test</button>' : ''}<button class="small warn rm">Remove</button></div>
       <div class=note>${esc(TYPE_NAMES[d.type])}${d.host ? ' · ' + esc(d.host) : ''}${info ? ' · ' + esc(info) : ''}</div>
@@ -89,6 +89,7 @@ function renderDevices() {
     else if (d.type === 'govee') goveeBody(d, body);
     else if (d.type === 'nanoleaf') nanoleafBody(d, body);
     else if (d.type === 'sonos') sonosBody(d, body);
+    else if (d.type === 'syncbox') syncboxBody(d, body);
     else pixelBody(d, body);
     box.appendChild(el);
   }
@@ -147,6 +148,16 @@ function sonosBody(d, body) {
   body.querySelector('button').onclick = () => act('sound/test', {ref: 'horn', speaker: d.id});
 }
 
+function syncboxBody(d, body) {
+  if (!d.paired) return pairBody(d, body, 'Hold the button on the front of the Sync Box for 3 seconds, until it blinks green, then tap Pair (within a minute).');
+  const when = d.when || 'big';
+  body.innerHTML = `<div class=note style="margin:8px 0">On a score it pauses syncing so the lights behind the TV can celebrate in team colours, then syncing carries on. Set those lights to <b>TV backlight</b> under your Hue bridge.</div>
+    <div class=light style="border:0"><span>Celebrate on</span><select>
+      <option value=big ${when === 'big' ? 'selected' : ''}>Big scores and wins</option>
+      <option value=scores ${when === 'scores' ? 'selected' : ''}>Every score</option></select></div>`;
+  body.querySelector('select').onchange = (e) => update(d.id, {when: e.target.value});
+}
+
 function goveeBody(d, body) {
   const role = d.role || 'team';
   body.innerHTML = `<div class=note style="margin:8px 0">Needs <b>LAN Control</b> switched on for this light in the Govee app (device settings).</div>
@@ -184,7 +195,7 @@ function haSpeakers(d, body) {
 
 function hueBody(d, body, intro) {
   if (!d.paired) return pairBody(d, body, 'Press the round button on top of the Hue bridge, then tap Pair (within a minute).');
-  body.innerHTML = `${intro || ''}<div class=note style="margin:8px 0">For each light: <b>Team colours</b> = team colours during the game and effects on scores. <b>Flash on scores</b> = left alone, quick flash when your team scores (if it's on).</div><div class=lights><div class=note>Loading lights...</div></div>`;
+  body.innerHTML = `${intro || ''}<div class=note style="margin:8px 0">For each light: <b>Team colours</b> = team colours during the game and effects on scores. <b>Flash on scores</b> = left alone, quick flash when your team scores (if it's on).${d.type === 'hue' ? ` <b>TV backlight</b> = a strip behind the TV: left alone (or syncing with the picture), the full celebration on scores. With Hue Sync running, add your Sync Box so it can pause syncing for it.` : ''}</div><div class=lights><div class=note>Loading lights...</div></div>`;
   const box = body.querySelector('.lights');
   const show = (lights) => {
     box.innerHTML = '';
@@ -192,9 +203,9 @@ function hueBody(d, body, intro) {
     for (const l of lights) {
       if (l.room !== room) { room = l.room; const h = document.createElement('div'); h.className = 'note'; h.style.marginTop = '8px'; h.textContent = room || 'No room'; box.appendChild(h); }
       const row = document.createElement('div'); row.className = 'light';
-      row.innerHTML = `<span>${esc(l.name)}${l.gradient ? ' <span class=note>(gradient)</span>' : ''}${l.group ? ' <span class=note>(group)</span>' : ''}${!l.color ? ' <span class=note>(no colour)</span>' : ''}</span>
+      row.innerHTML = `<span>${esc(l.name)}${l.gradient ? ' <span class=note>(gradient)</span>' : ''}${l.group ? ' <span class=note>(group)</span>' : ''}${l.sync ? ' <span class=note>(Hue Sync)</span>' : ''}${!l.color ? ' <span class=note>(no colour)</span>' : ''}</span>
         <button class="small ghost blink">Blink</button>
-        <select>${['none', 'team', 'flash'].map((r) => `<option value=${r} ${l.role === r ? 'selected' : ''} ${r !== 'none' && !l.color ? 'disabled' : ''}>${{none: 'Not used', team: 'Team colours', flash: 'Flash on scores'}[r]}</option>`).join('')}</select>`;
+        <select>${['none', 'team', 'flash'].concat(d.type === 'hue' ? ['tv'] : []).map((r) => `<option value=${r} ${l.role === r ? 'selected' : ''} ${r !== 'none' && !l.color ? 'disabled' : ''}>${{none: 'Not used', team: 'Team colours', flash: 'Flash on scores', tv: 'TV backlight'}[r]}</option>`).join('')}</select>`;
       row.querySelector('.blink').onclick = () => act('identify', {id: d.id, light: l.id});
       row.querySelector('select').onchange = (e) => {
         l.role = e.target.value;
