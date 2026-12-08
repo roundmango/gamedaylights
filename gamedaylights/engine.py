@@ -159,7 +159,7 @@ class Engine:
         """The event's sound on every speaker, if sound is on and one is picked for it."""
         sc = self.cfg["sound"]
         cat = sounds.category(kind, eff)
-        if not self.speakers or not sc.get("on", True) or not cat:
+        if not self.speakers or not sc.get("on") or not cat:
             return
         g = self.status.get("game")
         team = g["team"] if g else next((k for k in self.wanted() if k.startswith(league.id + ":")), None)

@@ -29,7 +29,7 @@ DEFAULT_CONFIG = {
     "celebrate_opp": True,  # opponent scores get the same effects in their colours
     "flags": False,         # football: a yellow flag effect for penalties, red for coach's challenges
     "sound": {
-        "on": True,
+        "on": False,        # off until you turn it on in Settings › Sounds
         "url": "",          # how speakers reach this server, e.g. http://192.168.1.20:8080 (they fetch the sounds)
         "sounds": {},       # category ("big", "small", "start", "flag", "win", "opp") -> sound; missing = default
         "team": {},         # team key -> {category: sound}: e.g. your team's own goal horn (an upload)

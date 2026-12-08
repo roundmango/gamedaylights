@@ -368,7 +368,7 @@ async function renderSound() {
   $('soundnote').classList.toggle('hidden', has);
   if (!has) return;
   const sc = cfg.sound;
-  $('soundon').checked = sc.on !== false;
+  $('soundon').checked = !!sc.on;
   const ipHost = /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname);
   $('soundurl').value = sc.url || (ipHost ? location.origin : '');
   if (!sc.url && ipHost) api('sound', {url: location.origin}).then(loadConfig);
