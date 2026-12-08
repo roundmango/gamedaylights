@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, colors, discovery
+from . import __version__, colors, discovery, sounds
 from .config import DELAY_PRESETS
 from .drivers import PAIRERS, TYPES
 from .drivers import homeassistant as ha_drv
@@ -21,6 +21,8 @@ STATIC = {"/": "index.html", "/setup": "setup.html", "/app.css": "app.css", "/co
           "/index.js": "index.js", "/setup.js": "setup.js", "/favicon.svg": "favicon.svg",
           "/apple-touch-icon.png": "apple-touch-icon.png", "/icon-192.png": "icon-192.png", "/icon-512.png": "icon-512.png",
           "/manifest.webmanifest": "manifest.webmanifest"}
+SOUND_TYPES = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
+               ".ogg": "audio/ogg", ".flac": "audio/flac"}
 CTYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png",
           ".webmanifest": "application/manifest+json"}
 
@@ -30,10 +32,18 @@ class App:
 
     def __init__(self, cfg, state, engine):
         self.cfg, self.state, self.engine = cfg, state, engine
+        threading.Thread(target=self._sounds, daemon=True).start()
         self.pairing = {}   # device id -> {"state": "waiting"|"paired"|"error"|"timeout", "msg", "until"}
         self.scan = {"running": False, "found": [], "at": 0}
 
     # ---- devices ----
+    @staticmethod
+    def _sounds():
+        try:
+            sounds.ensure()
+        except Exception as e:
+            log("sounds: couldn't write the built-in sounds:", e)
+
     def add_device(self, body):
         t, host = body.get("type"), (body.get("host") or "").strip()
         if t not in TYPES:
@@ -69,7 +79,7 @@ class App:
         if not d:
             raise ValueError("no such device")
         with self.cfg.lock:
-            for k in ("name", "enabled", "brightness", "layout", "lights", "udp_port", "leds", "role"):
+            for k in ("name", "enabled", "brightness", "layout", "lights", "udp_port", "leds", "role", "volume"):
                 if k in body:
                     d[k] = body[k]
             self.cfg.save()
@@ -199,6 +209,15 @@ def make_handler(app):
                     return self.reply(f.read_bytes(), ctype=CTYPES[f.suffix])
                 if p == "/api/status":
                     return self.reply(app.status())
+                if p.startswith("/sounds/"):   # for speakers to fetch
+                    f = sounds.path_for(p[8:] if p.startswith("/sounds/custom/") else p[8:].removesuffix(".wav"))
+                    if not f:
+                        return self.reply({"error": "not found"}, 404)
+                    return self.reply(f.read_bytes(), ctype=SOUND_TYPES.get(f.suffix.lower(), "application/octet-stream"))
+                if p == "/api/sounds":
+                    return self.reply({"builtin": sounds.BUILTIN, "custom": sounds.customs(),
+                                       "categories": {k: {"label": l, "default": d} for k, (l, d) in sounds.CATEGORIES.items()},
+                                       "speakers": [d.status() for d in app.engine.speakers]})
                 if p == "/api/config":
                     return self.reply(dict(app.cfg.public(), presets=DELAY_PRESETS,
                                            leagues=[{"id": l.id, "name": l.name, "sport": l.sport} for l in LEAGUES.values()]))
@@ -226,7 +245,19 @@ def make_handler(app):
                 return self.reply({"error": str(e)}, 500)
 
         def do_POST(self):
-            p = urlparse(self.path).path
+            u = urlparse(self.path)
+            p = u.path
+            if p == "/api/sound/upload":   # raw file body, ?name=goal.mp3
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if not 0 < n <= 15_000_000:
+                        raise ValueError("pick a sound file under 15 MB")
+                    name = sounds.safe_name(parse_qs(u.query).get("name", [""])[0])
+                    (sounds.folder() / "custom" / name).write_bytes(self.rfile.read(n))
+                    log("sound uploaded:", name)
+                    return self.reply({"ok": True, "ref": "custom/" + name})
+                except ValueError as e:
+                    return self.reply({"error": str(e)}, 400)
             try:
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(n) or b"{}") if n else {}
@@ -307,6 +338,29 @@ def make_handler(app):
                 e.request("stop")   # cut short whatever's showing so the change is instant
                 if cfg["theme"] and e.status["game"]:
                     return {"msg": "Saved. It starts when the game's over."}
+            elif p == "/api/sound":   # settings: on, url, sounds {category: ref}, team {key: {category: ref}}
+                with cfg.lock:
+                    sc = cfg["sound"]
+                    if "on" in b:
+                        sc["on"] = bool(b["on"])
+                    if "url" in b:
+                        sc["url"] = str(b["url"]).strip().rstrip("/")
+                    for k in ("sounds", "team"):
+                        if isinstance(b.get(k), dict):
+                            sc[k] = b[k]
+                    cfg["sound"] = sc
+                    cfg.save()
+            elif p == "/api/sound/test":
+                if not e.speakers:
+                    raise ValueError("Add a speaker first.")
+                if not cfg["sound"].get("url"):
+                    raise ValueError("Set this server's address first, so the speaker can fetch the sound.")
+                if not e.play_sound(b.get("ref"), b.get("speaker")):
+                    raise ValueError("That sound isn't there any more.")
+            elif p == "/api/sound/delete":
+                f = sounds.path_for("custom/" + sounds.safe_name(b.get("name", "")))
+                if f:
+                    f.unlink()
             elif p == "/api/play":
                 if b.get("league") in LEAGUES:
                     e.request(f"play:{b['league']}:{b.get('kind')}")

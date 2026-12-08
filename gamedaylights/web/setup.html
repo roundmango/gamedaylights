@@ -9,7 +9,7 @@
 <section id=step-lights>
   <div class=card>
     <h2>Your lights</h2>
-    <div class=note>Twinkly, WLED, Philips Hue, Nanoleaf and Govee lights on your network show up here, and so does Home Assistant (for Zigbee, Z-Wave and Matter lights paired to it). Add the ones you want to light up on game day.</div>
+    <div class=note>Twinkly, WLED, Philips Hue, Nanoleaf and Govee lights on your network show up here, and so does Home Assistant (for Zigbee, Z-Wave and Matter lights paired to it). Add the ones you want to light up on game day. Sonos speakers show up too, for sounds.</div>
     <div id=found></div>
     <button id=rescan class=ghost>Scan again</button>
     <details style="margin-top:8px"><summary class=note>Not found? Add by IP address</summary>
@@ -56,6 +56,22 @@
     <h2>All set</h2>
     <div id=summary class=note></div>
     <label class=check>Lights come on <input type=number id=pregame min=0 max=240 style="width:80px"> minutes before the game</label>
+  </div>
+  <div class=card id=soundcard>
+    <h2>Sounds</h2>
+    <div class=note id=soundnote>Add a Sonos speaker on the Lights tab to play a horn, a whistle or your team's own goal song with the lights. It plays over the TV, which dips for a moment.</div>
+    <div id=soundbody class=hidden>
+      <label class=check><input type=checkbox id=soundon> Play sounds</label>
+      <label class=note style="display:block;margin-top:8px">This server's address, so the speaker can fetch the sounds
+        <input type=text id=soundurl placeholder="http://192.168.1.20:8080" style="width:100%;margin-top:4px"></label>
+      <div id=soundcats style="margin-top:8px"></div>
+      <details style="margin-top:8px"><summary class=note>Your team's own sounds</summary>
+        <div class=note style="margin:8px 0">Upload a clip (mp3, m4a or wav, a few seconds long), e.g. your team's goal horn or touchdown song from your own collection. Then pick it above, or just for one team below.</div>
+        <div class=row><input type=file id=soundfile accept="audio/*"><button class=small id=soundup>Upload</button></div>
+        <div id=soundcustom></div>
+        <div id=soundteams style="margin-top:8px"></div>
+      </details>
+    </div>
   </div>
   <div class=row><button class=ghost data-next=2>Back</button><button class=go id=finish>Go to the game page</button></div>
 </section>

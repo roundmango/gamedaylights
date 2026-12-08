@@ -19,8 +19,8 @@ async function loadStatus() {
 }
 
 // ---------- lights ----------
-const TYPE_NAMES = {twinkly: 'Twinkly', wled: 'WLED', hue: 'Hue bridge', nanoleaf: 'Nanoleaf', govee: 'Govee', homeassistant: 'Home Assistant', preview: 'On-screen preview'};
-const SCENE_TYPES = ['hue', 'govee', 'homeassistant'];   // no per-LED test pattern for these
+const TYPE_NAMES = {twinkly: 'Twinkly', wled: 'WLED', hue: 'Hue bridge', nanoleaf: 'Nanoleaf', govee: 'Govee', homeassistant: 'Home Assistant', preview: 'On-screen preview', sonos: 'Sonos speaker'};
+const SCENE_TYPES = ['hue', 'govee', 'homeassistant', 'sonos'];   // no per-LED test pattern for these
 
 async function scan() {
   $('found').innerHTML = '<div class=note style="margin:10px 0">Looking for lights...</div>';
@@ -88,6 +88,7 @@ function renderDevices() {
     else if (d.type === 'homeassistant') haBody(d, body);
     else if (d.type === 'govee') goveeBody(d, body);
     else if (d.type === 'nanoleaf') nanoleafBody(d, body);
+    else if (d.type === 'sonos') sonosBody(d, body);
     else pixelBody(d, body);
     box.appendChild(el);
   }
@@ -136,6 +137,14 @@ function nanoleafBody(d, body) {
   body.innerHTML = `<label class=note style="display:block;margin-top:8px">Brightness <input type=range min=10 max=100 value="${Math.round((d.brightness ?? 1) * 100)}" class=bri></label>
     <div class=note>Each panel is one light; effects sweep across them by their position on the wall.</div>`;
   body.querySelector('.bri').onchange = (e) => update(d.id, {brightness: e.target.value / 100});
+}
+
+function sonosBody(d, body) {
+  body.innerHTML = `<label class=note style="display:block;margin-top:8px">Sound volume <input type=range min=5 max=100 value="${d.volume ?? 40}" class=vol></label>
+    <button class="small ghost" style="margin-top:6px">Play a test sound</button>
+    <div class=note>Sounds are picked on the More tab.</div>`;
+  body.querySelector('.vol').onchange = (e) => update(d.id, {volume: +e.target.value});
+  body.querySelector('button').onclick = () => act('sound/test', {ref: 'horn', speaker: d.id});
 }
 
 function goveeBody(d, body) {
@@ -322,7 +331,65 @@ async function summary() {
     p ? `Watching on: ${esc(p)} (${cfg.delay.default}s delay to start with).` : `TV delay: ${cfg.delay.default}s to start with.`,
   ].join('<br>');
   $('pregame').value = cfg.pregame_minutes;
+  renderSound();
 }
+// ---------- sounds ----------
+let snd = null;
+async function renderSound() {
+  try { snd = await api('sounds'); } catch (e) { return; }
+  const has = cfg.devices.some((d) => d.type === 'sonos');
+  $('soundbody').classList.toggle('hidden', !has);
+  $('soundnote').classList.toggle('hidden', has);
+  if (!has) return;
+  const sc = cfg.sound;
+  $('soundon').checked = sc.on !== false;
+  const ipHost = /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname);
+  $('soundurl').value = sc.url || (ipHost ? location.origin : '');
+  if (!sc.url && ipHost) api('sound', {url: location.origin}).then(loadConfig);
+  const options = (cur, extra) => [...extra,
+    ...Object.entries(snd.builtin).map(([k, l]) => [k, l]),
+    ...snd.custom.map((n) => ['custom/' + n, 'Yours: ' + n]),
+    ['none', 'No sound']].map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  const row = (label, cur, extra, save) => {
+    const el = document.createElement('div'); el.className = 'light';
+    el.innerHTML = `<span>${esc(label)}</span><span><select>${options(cur, extra)}</select> <button class="small ghost">▶</button></span>`;
+    const sel = el.querySelector('select');
+    sel.onchange = () => save(sel.value);
+    el.querySelector('button').onclick = () => {
+      const v = sel.value === '' ? null : sel.value;
+      if (v && v !== 'none') act('sound/test', {ref: v}); };
+    return el;
+  };
+  const cats = $('soundcats'); cats.innerHTML = '';
+  for (const [k, c] of Object.entries(snd.categories)) {
+    cats.appendChild(row(c.label, (sc.sounds || {})[k] || c.default || 'none', [], async (v) => {
+      const s = Object.assign({}, sc.sounds, {[k]: v}); await api('sound', {sounds: s}); await loadConfig(); }));
+  }
+  $('soundcustom').innerHTML = snd.custom.map((n) => `<div class=light><span>${esc(n)}</span><button class="small warn" data-del="${esc(n)}">Delete</button></div>`).join('');
+  $('soundcustom').querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+    await api('sound/delete', {name: b.dataset.del}); renderSound(); }));
+  const tb = $('soundteams'); tb.innerHTML = '';
+  for (const key of cfg.teams) {
+    const t = teamByKey(key);
+    for (const [k, label] of [['big', 'big scores'], ['win', 'wins']]) {
+      tb.appendChild(row(`${t.name || key}: ${label}`, ((sc.team || {})[key] || {})[k] || '', [['', 'Same as above']], async (v) => {
+        const tm = Object.assign({}, sc.team); tm[key] = Object.assign({}, tm[key], {[k]: v || undefined});
+        if (!v) delete tm[key][k];
+        await api('sound', {team: tm}); await loadConfig(); }));
+    }
+  }
+}
+$('soundon').onchange = async (e) => { await api('sound', {on: e.target.checked}); await loadConfig(); };
+$('soundurl').onchange = async (e) => { await api('sound', {url: e.target.value}); await loadConfig(); toast('Saved'); };
+$('soundup').onclick = async () => {
+  const f = $('soundfile').files[0];
+  if (!f) return toast('Pick a sound file first');
+  const r = await fetch('api/sound/upload?name=' + encodeURIComponent(f.name), {method: 'POST', body: f});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) return toast(j.error || 'Upload failed');
+  toast('Uploaded ' + f.name); $('soundfile').value = ''; renderSound();
+};
+
 $('pregame').onchange = (e) => api('settings', {pregame_minutes: Math.max(0, +e.target.value || 0)});
 $('finish').onclick = async () => { await api('settings', {setup_done: true}); location.href = './'; };
 

@@ -180,11 +180,16 @@ def homeassistant(timeout=2.0):
     return discover(timeout)
 
 
+def sonos(timeout=2.0):
+    from .drivers.sonos import discover
+    return discover(timeout)
+
+
 def all_devices(timeout=2.5):
     """Everything we can find, probed for details (name, LED count). Runs the scans in parallel."""
     from .drivers import PROBES
     with concurrent.futures.ThreadPoolExecutor(8) as ex:
-        scans = [ex.submit(f, timeout) for f in (twinkly, wled, hue, nanoleaf, govee, homeassistant)]
+        scans = [ex.submit(f, timeout) for f in (twinkly, wled, hue, nanoleaf, govee, homeassistant, sonos)]
         found = []
         for s in scans:
             try:
@@ -202,7 +207,7 @@ def _probe(probes, d):
         return dict(d, error=str(e))
 
 
-def probe_host(host, types=("twinkly", "wled", "hue", "nanoleaf", "govee", "homeassistant")):
+def probe_host(host, types=("twinkly", "wled", "hue", "nanoleaf", "govee", "homeassistant", "sonos")):
     """What is at this IP? For devices added by hand."""
     from .drivers import PROBES
     name = urllib.parse.urlsplit(host if "//" in host else "//" + host).hostname or host   # URL / host:port

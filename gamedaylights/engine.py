@@ -15,7 +15,7 @@ import random
 import threading
 import time
 
-from . import colors, drivers
+from . import colors, drivers, sounds
 from .effects import THEME_LENGTH, THEMES, Show
 from .leagues import LEAGUES, league_of
 from .util import log
@@ -50,6 +50,7 @@ class Engine:
             d.start()
         self.pixels = [d for d in self.devices if d.kind == "pixels"]
         self.scenes = [d for d in self.devices if d.kind == "scene"]
+        self.speakers = [d for d in self.devices if d.kind == "speaker"]
         self.shows = {d.id: Show(d) for d in self.pixels if d.ok}
         self.reload = False
         self.next_start_retry = time.time() + 60
@@ -137,6 +138,7 @@ class Engine:
         eff = league.effect(kind)
         pal = eff.palette(pal)
         log(f"playing {kind} ({eff.length}s)")
+        self.sound(league, kind, eff)
         self.status["playing"] = eff.label or kind
         self.keepalive(force=True)
         self.use(pal)
@@ -152,6 +154,31 @@ class Engine:
         self.use(home)
         self.fade_out()
         self.status["playing"] = None
+
+    def sound(self, league, kind, eff):
+        """The event's sound on every speaker, if sound is on and one is picked for it."""
+        sc = self.cfg["sound"]
+        cat = sounds.category(kind, eff)
+        if not self.speakers or not sc.get("on", True) or not cat:
+            return
+        g = self.status.get("game")
+        team = g["team"] if g else next((k for k in self.wanted() if k.startswith(league.id + ":")), None)
+        ref = (sc.get("team", {}).get(team) or {}).get(cat) or sc.get("sounds", {}).get(cat, sounds.CATEGORIES[cat][1])
+        self.play_sound(ref)
+
+    def play_sound(self, ref, speaker=None):
+        """Play a sound ('horn', 'custom/x.mp3') on the speakers (or one). False if it can't."""
+        if not ref or ref == "none" or not sounds.path_for(ref):
+            return False
+        base = (self.cfg["sound"].get("url") or "").rstrip("/")
+        if not base:
+            log("sound: set this server's address on the setup page so speakers can fetch the sounds")
+            return False
+        url = f"{base}/sounds/{ref if ref.startswith('custom/') else ref + '.wav'}"
+        for d in self.speakers:
+            if speaker in (None, d.id):
+                d.play(url)
+        return True
 
     def team_frames(self, until):
         self.frames("team", 0, 0, until)   # absolute time: no jump between calls
