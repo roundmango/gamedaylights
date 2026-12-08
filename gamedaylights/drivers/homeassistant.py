@@ -7,6 +7,9 @@ Home Assistant URL and a long-lived access token (your profile page in Home Assi
 Like Hue, each light gets a role:
   team   team colours while the game is on, flashes on scores
   flash  left alone, except a quick flash in team colours on scores (only if it is on at the time)
+Speakers: any media_player picked in "speakers" plays the game-day sounds (Sonos, Google Cast, HomePod via
+AirPlay, Echo via Alexa Media ...). Ones that support announcements play it over what's on, which dips
+and comes back; the rest stop, play the sound and don't resume.
 Commands go Home Assistant -> Zigbee/Z-Wave radio -> light, which is far slower than a LAN light, so effects
 here are simple: colour swaps and a slow pulse, never animations. Team lights are saved before the game and
 put back exactly afterwards (colour mode, colour, brightness, on/off).
@@ -23,6 +26,7 @@ from .base import SceneDriver
 SUPERVISOR = "supervisor"           # host value meaning "the Home Assistant this add-on runs in"
 SUPERVISOR_URL = "http://supervisor/core"
 COLOR_MODES = {"hs", "xy", "rgb", "rgbw", "rgbww"}
+ANNOUNCE = 1048576                  # MediaPlayerEntityFeature.MEDIA_ANNOUNCE
 STEP = 0.6                          # seconds between colour swaps: Zigbee needs the breathing room
 # what to send back for each colour mode (attribute in the state -> same name in light.turn_on)
 RESTORE_ATTR = {"hs": "hs_color", "xy": "xy_color", "rgb": "rgb_color", "rgbw": "rgbw_color",
@@ -54,8 +58,8 @@ class API:
     def get(self, path, timeout=5):
         return http_json(self.url + "/api/" + path, headers=self._h(), timeout=timeout)
 
-    def call(self, service, body, timeout=5):
-        return http_json(self.url + "/api/services/light/" + service, body, method="POST", headers=self._h(),
+    def call(self, service, body, timeout=5, domain="light"):
+        return http_json(self.url + f"/api/services/{domain}/" + service, body, method="POST", headers=self._h(),
                          timeout=timeout)
 
     def template(self, tpl):
@@ -68,6 +72,9 @@ class API:
 
     def lights(self):
         return {s["entity_id"]: s for s in self.get("states") if s["entity_id"].startswith("light.")}
+
+    def players(self):
+        return {s["entity_id"]: s for s in self.get("states") if s["entity_id"].startswith("media_player.")}
 
 
 def can_color(st):
@@ -109,6 +116,31 @@ class HomeAssistant(SceneDriver):
         self.team_ids = [i for i, r in roles.items() if r == "team"]
         self.flash_ids = [i for i, r in roles.items() if r == "flash"]
         self.gen, self.flashing, self.home = 0, False, None
+        self.speaker_ids = list(cfg.get("speakers") or [])
+        self.announce = set()      # speakers that play over what's on
+        self.volume = int(cfg.get("volume", 40))
+
+    @property
+    def plays_sound(self):
+        return bool(self.speaker_ids)
+
+    def play(self, url, volume=None):
+        threading.Thread(target=self._play, args=(url, volume), daemon=True).start()
+
+    def _play(self, url, volume):
+        vol = max(0, min(100, int(volume if volume is not None else self.volume))) / 100
+        over = [i for i in self.speaker_ids if i in self.announce]
+        rest = [i for i in self.speaker_ids if i not in self.announce]
+        for ids, announce in ((over, True), (rest, False)):
+            if not ids:
+                continue
+            body = {"entity_id": ids, "media_content_id": url, "media_content_type": "music"}
+            if announce:
+                body.update(announce=True, extra={"volume": vol})
+            try:
+                self.api.call("play_media", body, domain="media_player")
+            except Exception as e:
+                log(f"home assistant: couldn't play {url.rsplit('/', 1)[-1]} on {', '.join(ids)}: {e}")
 
     def start(self):
         if not self.api.token:
@@ -119,8 +151,15 @@ class HomeAssistant(SceneDriver):
             missing = [i for i in self.team_ids + self.flash_ids if i not in lights]
             self.team_ids = [i for i in self.team_ids if i in lights and can_color(lights[i])]
             self.flash_ids = [i for i in self.flash_ids if i in lights and can_color(lights[i])]
-            self.ok, self.error = True, (f"{len(missing)} light(s) no longer in Home Assistant" if missing else None)
-            log(f"home assistant: {len(self.team_ids)} team light(s), {len(self.flash_ids)} flash-on-score light(s)")
+            if self.speaker_ids:
+                players = self.api.players()
+                missing += [i for i in self.speaker_ids if i not in players]
+                self.speaker_ids = [i for i in self.speaker_ids if i in players]
+                self.announce = {i for i in self.speaker_ids
+                                 if int((players[i].get("attributes") or {}).get("supported_features") or 0) & ANNOUNCE}
+            self.ok, self.error = True, (f"{len(missing)} light(s)/speaker(s) no longer in Home Assistant" if missing else None)
+            log(f"home assistant: {len(self.team_ids)} team light(s), {len(self.flash_ids)} flash-on-score light(s)"
+                + (f", {len(self.speaker_ids)} speaker(s)" if self.speaker_ids else ""))
         except Exception as e:
             self.ok, self.error = False, f"{type(e).__name__}: {e}"
             log(f"home assistant {self.api.url}: unavailable ({self.error})")
@@ -253,6 +292,28 @@ def list_lights(host, token):
         a = s.get("attributes") or {}
         out.append({"id": i, "name": a.get("friendly_name") or i, "room": areas.get(i, ""),
                     "color": can_color(s), "group": bool(a.get("entity_id")), "on": s.get("state") == "on"})
+    return sorted(out, key=lambda l: (l["room"] or "~", l["name"].lower()))
+
+
+def list_speakers(host, token):
+    """Media players, with their area and whether they can play a sound over what's on."""
+    api = API(host, token)
+    players = api.players()
+    areas = {}
+    try:
+        for line in api.template(AREAS_TPL.replace("states.light", "states.media_player")).splitlines():
+            if "\t" in line:
+                e, area = line.split("\t", 1)
+                areas[e.strip()] = area.strip()
+    except Exception as e:
+        log("home assistant areas:", e)
+    out = []
+    for i, s in players.items():
+        a = s.get("attributes") or {}
+        if s.get("state") == "unavailable":
+            continue
+        out.append({"id": i, "name": a.get("friendly_name") or i, "room": areas.get(i, ""),
+                    "announce": bool(int(a.get("supported_features") or 0) & ANNOUNCE)})
     return sorted(out, key=lambda l: (l["room"] or "~", l["name"].lower()))
 
 

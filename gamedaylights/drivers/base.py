@@ -14,6 +14,7 @@ import math
 class Driver:
     type = "?"
     kind = "?"
+    plays_sound = False   # has play(url): a speaker for the game-day sounds
 
     def __init__(self, cfg, state):
         self.cfg, self.state = cfg, state

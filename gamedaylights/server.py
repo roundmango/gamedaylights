@@ -79,7 +79,7 @@ class App:
         if not d:
             raise ValueError("no such device")
         with self.cfg.lock:
-            for k in ("name", "enabled", "brightness", "layout", "lights", "udp_port", "leds", "role", "volume"):
+            for k in ("name", "enabled", "brightness", "layout", "lights", "udp_port", "leds", "role", "volume", "speakers"):
                 if k in body:
                     d[k] = body[k]
             self.cfg.save()
@@ -231,6 +231,13 @@ def make_handler(app):
                     return self.reply({"running": app.scan["running"], "found": app.scan["found"], "at": app.scan["at"]})
                 if p in ("/api/pair", "/api/hue/pair"):
                     return self.reply(app.pairing.get(q.get("id"), {"state": "idle"}))
+                if p == "/api/speakers":   # Home Assistant media players, for the sound picker
+                    d = app.cfg.device(q.get("id"))
+                    if not d or d["type"] != "homeassistant" or not d.get("key"):
+                        return self.reply({"error": "not connected"}, 400)
+                    picked = set(d.get("speakers") or [])
+                    return self.reply({"speakers": [dict(s, on=s["id"] in picked)
+                                                    for s in ha_drv.list_speakers(d["host"], d["key"])]})
                 if p in ("/api/hue/lights", "/api/lights"):   # Hue bridge or Home Assistant: lights to pick roles for
                     d = app.cfg.device(q.get("id"))
                     if not d or not d.get("key"):

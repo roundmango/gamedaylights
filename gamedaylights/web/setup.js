@@ -156,6 +156,32 @@ function goveeBody(d, body) {
   body.querySelector('select').onchange = (e) => update(d.id, {role: e.target.value});
 }
 
+// Home Assistant media players that play the game-day sounds.
+function haSpeakers(d, body) {
+  const box = document.createElement('div');
+  box.innerHTML = `<h3 style="margin:14px 0 4px">Speakers for sounds</h3><div class=note>Tick the speakers that play the horn, whistle and so on. <b>Plays over the TV</b> ones dip what's on for the sound; the others stop what's playing.</div>
+    <label class=note style="display:block;margin-top:8px">Sound volume <input type=range min=5 max=100 value="${d.volume ?? 40}" class=vol></label>
+    <div class=spk><div class=note>Loading speakers...</div></div>`;
+  body.appendChild(box);
+  box.querySelector('.vol').onchange = (e) => update(d.id, {volume: +e.target.value});
+  const list = box.querySelector('.spk');
+  api('speakers?id=' + d.id).then(({speakers}) => {
+    if (!speakers.length) { list.innerHTML = '<div class=note>No speakers in Home Assistant.</div>'; return; }
+    list.innerHTML = '';
+    let room = null;
+    for (const s of speakers) {
+      if (s.room !== room) { room = s.room; const h = document.createElement('div'); h.className = 'note'; h.style.marginTop = '8px'; h.textContent = room || 'No room'; list.appendChild(h); }
+      const row = document.createElement('label'); row.className = 'light';
+      row.innerHTML = `<input type=checkbox ${s.on ? 'checked' : ''}><span>${esc(s.name)} <span class=note>${s.announce ? '(plays over the TV)' : '(stops what\'s playing)'}</span></span>`;
+      row.querySelector('input').onchange = (e) => {
+        s.on = e.target.checked;
+        update(d.id, {speakers: speakers.filter((x) => x.on).map((x) => x.id)}).then(renderSound);
+      };
+      list.appendChild(row);
+    }
+  }).catch((e) => (list.innerHTML = `<div class=note>Couldn't load speakers: ${esc(e.message)}</div>`));
+}
+
 function hueBody(d, body, intro) {
   if (!d.paired) return pairBody(d, body, 'Press the round button on top of the Hue bridge, then tap Pair (within a minute).');
   body.innerHTML = `${intro || ''}<div class=note style="margin:8px 0">For each light: <b>Team colours</b> = team colours during the game and effects on scores. <b>Flash on scores</b> = left alone, quick flash when your team scores (if it's on).</div><div class=lights><div class=note>Loading lights...</div></div>`;
@@ -337,7 +363,7 @@ async function summary() {
 let snd = null;
 async function renderSound() {
   try { snd = await api('sounds'); } catch (e) { return; }
-  const has = cfg.devices.some((d) => d.type === 'sonos');
+  const has = cfg.devices.some((d) => d.type === 'sonos' || (d.type === 'homeassistant' && (d.speakers || []).length));
   $('soundbody').classList.toggle('hidden', !has);
   $('soundnote').classList.toggle('hidden', has);
   if (!has) return;
@@ -417,7 +443,10 @@ $('finish').onclick = async () => { await api('settings', {setup_done: true}); l
 // Home Assistant: lights paired to HA itself (Zigbee, Z-Wave, Matter ...). In the add-on it needs nothing;
 // elsewhere a long-lived access token. Then the same role picker as Hue.
 function haBody(d, body) {
-  if (d.paired) return hueBody(d, body, `<div class=note style="margin-top:8px">Lights go through Home Assistant's radio, which is slower than lights on your network: they get team colours and flashes, not animations.</div>`);
+  if (d.paired) {
+    hueBody(d, body, `<div class=note style="margin-top:8px">Lights go through Home Assistant's radio, which is slower than lights on your network: they get team colours and flashes, not animations.</div>`);
+    return haSpeakers(d, body);
+  }
   body.innerHTML = `<div class=note style="margin:8px 0">In Home Assistant, open your profile (bottom left), <b>Security</b> tab, <b>Long-lived access tokens</b>, <b>Create token</b>, and paste it here.</div>
     <div class=row><input type=password class=tok placeholder="Access token" autocomplete=off><button class="small go save">Save</button></div>`;
   body.querySelector('.save').onclick = async () => {

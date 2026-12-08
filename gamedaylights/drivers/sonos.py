@@ -60,6 +60,7 @@ def discover(timeout=2.0):
 
 class Sonos(Driver):
     type, kind = "sonos", "speaker"
+    plays_sound = True
 
     def __init__(self, cfg, state):
         super().__init__(cfg, state)

@@ -67,6 +67,8 @@ class FakeHA:
                     return self.send("light.lamp\tLiving room\nlight.strip\t\n", raw=True)
                 service = self.path.rsplit("/", 1)[-1]
                 fake.calls.append((service, body))
+                if service == "play_media":
+                    return self.send([])
                 ids = body["entity_id"] if isinstance(body["entity_id"], list) else [body["entity_id"]]
                 for i in ids:
                     st = fake.lights[i]
@@ -147,3 +149,36 @@ class TestHomeAssistant(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestHomeAssistantSpeakers(unittest.TestCase):
+    def setUp(self):
+        self.fake = FakeHA()
+        self.fake.lights["media_player.living_room"] = {"state": "playing", "attributes": {
+            "friendly_name": "Living Room", "supported_features": ha.ANNOUNCE | 512}}
+        self.fake.lights["media_player.kitchen_nest"] = {"state": "idle", "attributes": {
+            "friendly_name": "Kitchen Nest", "supported_features": 512}}
+        self.fake.lights["media_player.gone"] = {"state": "unavailable", "attributes": {}}
+
+    def tearDown(self):
+        self.fake.srv.shutdown()
+
+    def test_list_and_play(self):
+        sp = {s["id"]: s for s in ha.list_speakers(self.fake.host, TOKEN)}
+        self.assertEqual(set(sp), {"media_player.living_room", "media_player.kitchen_nest"})
+        self.assertTrue(sp["media_player.living_room"]["announce"])
+        self.assertFalse(sp["media_player.kitchen_nest"]["announce"])
+        state = State(Path(tempfile.mkdtemp()) / "state.json")
+        d = ha.HomeAssistant({"id": "h", "type": "homeassistant", "host": self.fake.host, "key": TOKEN, "lights": {},
+                              "speakers": ["media_player.living_room", "media_player.kitchen_nest", "media_player.old"],
+                              "volume": 50}, state)
+        d.start()
+        self.assertTrue(d.plays_sound)
+        self.assertEqual(d.speaker_ids, ["media_player.living_room", "media_player.kitchen_nest"])
+        d._play("http://10.0.0.2:8080/sounds/horn.wav", None)
+        plays = [b for s, b in self.fake.calls if s == "play_media"]
+        over = next(b for b in plays if b.get("announce"))
+        plain = next(b for b in plays if not b.get("announce"))
+        self.assertEqual((over["entity_id"], over["extra"]["volume"]), (["media_player.living_room"], 0.5))
+        self.assertEqual(plain["entity_id"], ["media_player.kitchen_nest"])
+        self.assertEqual(plain["media_content_id"], "http://10.0.0.2:8080/sounds/horn.wav")

@@ -50,7 +50,7 @@ class Engine:
             d.start()
         self.pixels = [d for d in self.devices if d.kind == "pixels"]
         self.scenes = [d for d in self.devices if d.kind == "scene"]
-        self.speakers = [d for d in self.devices if d.kind == "speaker"]
+        self.speakers = [d for d in self.devices if d.plays_sound]
         self.shows = {d.id: Show(d) for d in self.pixels if d.ok}
         self.reload = False
         self.next_start_retry = time.time() + 60
@@ -175,10 +175,11 @@ class Engine:
             log("sound: set this server's address on the setup page so speakers can fetch the sounds")
             return False
         url = f"{base}/sounds/{ref if ref.startswith('custom/') else ref + '.wav'}"
+        sent = False
         for d in self.speakers:
-            if speaker in (None, d.id):
-                d.play(url)
-        return True
+            if speaker in (None, d.id) and (d.ok or d.type == "sonos"):   # (Sonos re-checks each time)
+                d.play(url); sent = True
+        return sent
 
     def team_frames(self, until):
         self.frames("team", 0, 0, until)   # absolute time: no jump between calls
