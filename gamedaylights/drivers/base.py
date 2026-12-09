@@ -110,3 +110,6 @@ class SceneDriver(Driver):
 
     def interrupt(self):
         """Stop any running effect (a button was pressed)."""
+
+    def theme(self, look):
+        """Between games: show a theme's look (effects.THEME_HUE entry) without taking the lights over."""

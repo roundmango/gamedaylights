@@ -16,7 +16,7 @@ import threading
 import time
 
 from . import colors, drivers, sounds
-from .effects import THEME_LENGTH, THEMES, Show
+from .effects import THEME_HUE, THEME_LENGTH, THEMES, Show
 from .leagues import LEAGUES, league_of
 from .util import log
 
@@ -566,7 +566,7 @@ class Engine:
         now = time.time()
         if not self.theme["on"]:
             self.take_over(scenes=False)
-            self.theme.update(on=True, cur=None, since=0)
+            self.theme.update(on=True, cur=None, since=0, hue=None)
             self.keepalive(force=True)
         cur = th if th in THEMES else self.theme["cur"]
         if th == "shuffle" and (cur is None or now - self.theme["since"] > self.cfg["shuffle_minutes"] * 60):
@@ -577,6 +577,12 @@ class Engine:
             self.theme.update(cur=cur, since=now, t0=now)
             self.status["theme_now"] = THEMES[cur]
             log("theme:", THEMES[cur])
+        want = cur if self.cfg["theme_hue"] else None
+        if want != self.theme.get("hue") or (want and now - self.theme.get("hue_at", 0) > 600):
+            for d in self.scenes:   # every 10 min too: lights that were off at the change get it, and so on
+                if d.ok and want:
+                    self.safe(d.theme, THEME_HUE[cur])
+            self.theme.update(hue=want, hue_at=now)
         self.keepalive()
         self.take_over(scenes=False)
         self.frames(cur, THEME_LENGTH, self.theme["t0"], now + 1)

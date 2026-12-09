@@ -46,6 +46,7 @@ $('th_shuffle').onclick = () => theme('shuffle');
 $('th_off').onclick = () => theme('off');
 
 async function theme(v) { await act('theme', {v}); load(); }
+$('thhue').onchange = async (e) => { await act('settings', {theme_hue: e.target.checked}); load(); };
 
 let teamInfo = {};
 async function loadTeamInfo(keys) {
@@ -105,6 +106,8 @@ async function load() {
     }
     themesBuilt = true;
   }
+  $('thhuerow').classList.toggle('hidden', !S.has_hue);
+  $('thhue').checked = !!S.theme_hue;
   for (const b of document.querySelectorAll('[id^=th_]')) b.classList.remove('on');
   const el = $('th_' + (S.theme || 'off')); if (el) el.classList.add('on');
   $('thnow').textContent = S.theme ? 'On now: ' + (S.theme_now || 'waiting for the game to end') + (S.theme === 'shuffle' ? ' (shuffling)' : '')

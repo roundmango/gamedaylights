@@ -164,6 +164,7 @@ class App:
             "playing": e.status["playing"],
             "devices": [d.status() for d in e.devices],
             "has_pixels": any(d.kind == "pixels" for d in e.devices),
+            "has_hue": any(d.type == "hue" for d in e.devices), "theme_hue": cfg["theme_hue"],
             "teams": cfg["teams"], "test_buttons": {l.id: l.test_buttons for l in LEAGUES.values()},
             "league_names": {l.id: l.name for l in LEAGUES.values()},
         }
@@ -319,7 +320,7 @@ def make_handler(app):
                 cfg.update(teams=list(dict.fromkeys(teams)))
                 log("teams now:", ", ".join(cfg["teams"]) or "none")
             elif p == "/api/settings":
-                for k in ("celebrate_opp", "flags", "pregame_minutes", "after_win_hours", "setup_done", "shuffle_minutes"):
+                for k in ("celebrate_opp", "flags", "theme_hue", "pregame_minutes", "after_win_hours", "setup_done", "shuffle_minutes"):
                     if k in b:
                         cfg[k] = b[k]
                 cfg.save()

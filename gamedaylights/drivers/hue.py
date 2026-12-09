@@ -53,7 +53,8 @@ class Hue(SceneDriver):
                     continue
                 fx = (l.get("effects") or {}).get("effect_values") or (l.get("effects") or {}).get("status_values") or []
                 self.caps[i] = {"gradient": "gradient" in l, "color": "color" in l, "effects": "effects" in l,
-                                "sparkle": "sparkle" in fx}
+                                "sparkle": "sparkle" in fx, "fx": fx,
+                                "modes": (l.get("gradient") or {}).get("mode_values") or []}
             missing = [i for i in self.team_ids + self.flash_ids + self.tv_ids if i not in self.caps]
             self.team_ids = [i for i in self.team_ids if i in self.caps]
             self.flash_ids = [i for i in self.flash_ids if i in self.caps and self.caps[i]["color"]]
@@ -116,6 +117,24 @@ class Hue(SceneDriver):
         b, a = palette["hue"]
         self.put(self.team_ids, lambda i, n: dict(self.look(i, n, [b, a, b, a, b], duration),
                                                   on={"on": True}, dimming={"brightness": 100}))
+
+    def theme(self, look):
+        """Between games: the theme's colours on the team lights. Not saved or put back, and on/off and
+        brightness are left as they are: switch them off in the Hue app and they stay off."""
+        if not self.ok or self.active:
+            return
+        cols, mode, fx = look
+        def body(i, n):
+            b = {"dynamics": {"duration": 2000}}
+            if self.caps[i]["gradient"]:
+                b["gradient"] = {"points": [{"color": {"xy": srgb_to_xy(c)}} for c in cols],
+                                 **({"mode": mode} if mode in self.caps[i]["modes"] else {})}
+            else:
+                b["color"] = {"xy": srgb_to_xy(cols[n % len(cols)])}
+            if self.caps[i]["effects"]:
+                b["effects"] = {"effect": fx if fx in self.caps[i]["fx"] else "no_effect"}
+            return b
+        self.put([i for i in self.team_ids if self.caps[i]["color"]], body)
 
     def release(self):
         self.gen += 1

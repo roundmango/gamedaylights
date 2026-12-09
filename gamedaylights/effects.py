@@ -402,6 +402,35 @@ THEMES = {"x_candy": "Candy cane", "x_warm": "Warm white", "x_vintage": "Vintage
           "x_rudolph": "Rudolph", "x_snowglobe": "Snow globe", "x_tinsel": "Tinsel", "x_holly": "Holly",
           "x_chase": "Theatre marquee", "x_bubbles": "Bubble lights", "x_silentnight": "Silent night",
           "x_spotlight": "Searchlight"}
+# The same themes on Hue lights (team-colour lights, when "Hue lights match the theme" is on): five colours
+# along a gradient light (single-colour bulbs take one each, in turn), a gradient mode, and a Hue effect.
+W, WW, ICE, GOLD, RED, GRN = (255, 255, 255), (255, 170, 80), (150, 200, 255), (255, 180, 40), (255, 0, 0), (0, 160, 40)
+THEME_HUE = {
+    "x_candy": ([RED, W, RED, W, RED], "segmented_palette", None),
+    "x_warm": ([WW] * 5, "interpolated_palette", "candle"),
+    "x_vintage": ([RED, GRN, (0, 60, 255), (255, 110, 0), GOLD], "segmented_palette", None),
+    "x_snow": ([(10, 20, 90), W, (10, 20, 90), W, (10, 20, 90)], "random_pixelated", "glisten"),
+    "x_garland": ([GRN, GOLD, GRN, RED, GOLD], "segmented_palette", "sparkle"),
+    "x_aurora": ([(0, 255, 90), (0, 200, 180), (120, 0, 255), (0, 200, 180), (0, 255, 90)], "interpolated_palette", None),
+    "x_rainbow": ([RED, (255, 140, 0), (0, 200, 0), (0, 80, 255), (160, 0, 255)], "interpolated_palette", "prism"),
+    "x_fire": ([(255, 60, 0), (255, 120, 0), (255, 30, 0), (255, 140, 10), (255, 60, 0)], "interpolated_palette", "fire"),
+    "x_icicles": ([ICE, W, ICE, W, ICE], "interpolated_palette", "glisten"),
+    "x_ornaments": ([RED, GOLD, (0, 80, 255), GRN, (200, 0, 200)], "random_pixelated", "sparkle"),
+    "x_sleigh": ([GOLD, RED, GOLD, (40, 20, 0), GOLD], "interpolated_palette", "sparkle"),
+    "x_present": ([GRN, RED, GRN, RED, GRN], "segmented_palette", None),
+    "x_starburst": ([GOLD, W, GOLD, W, GOLD], "interpolated_palette", "glisten"),
+    "x_frost": ([ICE, (60, 120, 255), W, (60, 120, 255), ICE], "interpolated_palette", "glisten"),
+    "x_fireworks": ([RED, (0, 80, 255), GOLD, GRN, (200, 0, 255)], "random_pixelated", "sparkle"),
+    "x_gingerbread": ([(200, 80, 10), W, (200, 80, 10), W, (200, 80, 10)], "segmented_palette", None),
+    "x_rudolph": ([(10, 10, 60), RED, (10, 10, 60), (10, 10, 60), (10, 10, 60)], "interpolated_palette", "sparkle"),
+    "x_snowglobe": ([(30, 60, 200), W, (30, 60, 200), W, (30, 60, 200)], "random_pixelated", "glisten"),
+    "x_tinsel": ([(200, 200, 220), GOLD, (200, 200, 220), GOLD, (200, 200, 220)], "random_pixelated", "sparkle"),
+    "x_holly": ([GRN, RED, GRN, GRN, RED], "segmented_palette", None),
+    "x_chase": ([RED, GRN, W, RED, GRN], "segmented_palette", "sparkle"),
+    "x_bubbles": ([RED, (0, 80, 255), GRN, GOLD, (200, 0, 200)], "random_pixelated", None),
+    "x_silentnight": ([(10, 20, 120), WW, (10, 20, 120), (10, 20, 120), WW], "interpolated_palette", None),
+    "x_spotlight": ([GRN, GOLD, GRN, GRN, GRN], "interpolated_palette", None),
+}
 THEME_LENGTH = 15   # only matters for the demo loop; themes run until changed
 
 
