@@ -29,7 +29,8 @@ DEFAULT_CONFIG = {
     "celebrate_opp": True,  # opponent scores get the same effects in their colours
     "theme_hue": False,
     "viz": "glow",
-    "viz_album": True,      # AirPlay music: colours from the album cover      # music visualizer style: effects.VISUALIZERS     # Hue team lights take the theme's colours between games
+    "viz_album": True,
+    "music_hue": "off",     # Hue lights with the music: "off", "team", "all" (team + flash lights that are on)      # AirPlay music: colours from the album cover      # music visualizer style: effects.VISUALIZERS     # Hue team lights take the theme's colours between games
     "flags": False,         # football: a yellow flag effect for penalties, red for coach's challenges
     "sound": {
         "on": False,        # off until you turn it on in Settings › Sounds

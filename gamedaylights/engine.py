@@ -16,7 +16,7 @@ import threading
 import time
 
 from . import colors, drivers, sounds
-from .effects import THEME_HUE, THEME_LENGTH, THEMES, Bars, Show, visualizer
+from .effects import BAND_COLOURS, THEME_HUE, THEME_LENGTH, THEMES, Bars, Show, visualizer
 from .leagues import LEAGUES, league_of
 from .util import log
 
@@ -43,6 +43,7 @@ class Engine:
         self.mic = {"loud": 0.0, "beat": 0, "beat_at": 0.0, "at": 0.0, "bands": []}
         self.bars, self.bars_at = Bars(), 0.0
         self.viz_state = {}
+        self.gaps = {}
         self.album = {}   # AirPlay: title, artist, album, art (image bytes), colours, at   # device id -> a visualizer's own state (rings, sparkles...)
         self.mic_k = 0.0   # how far the tree is dancing: 0..1, eased in and out
 
@@ -132,9 +133,18 @@ class Engine:
             return self.album["colours"]
         return None
 
+    def _gap(self, what, now):
+        """Timing health (for /api/status): the longest gap between calls over the last few seconds."""
+        g = self.gaps.setdefault(what, {"last": now, "max": 0.0, "since": now, "n": 0, "rate": 0.0})
+        g["max"], g["last"], g["n"] = max(g["max"], now - g["last"]), now, g["n"] + 1
+        if now - g["since"] > 5:
+            g["report"] = {"max_gap_ms": int(g["max"] * 1000), "per_s": round(g["n"] / (now - g["since"]), 1)}
+            g.update(max=0.0, since=now, n=0)
+
     def heard(self, loud, beat, bands=()):
         """A phone's mic report (about 20 a second): loudness 0..1, its beat counter, band levels 0..1."""
         m, now = self.mic, time.time()
+        self._gap("music", now)
         m["bands"] = [max(0.0, min(1.0, float(v))) for v in list(bands)[:16]]
         if beat != m["beat"]:
             m["beat"], m["beat_at"] = beat, now
@@ -142,6 +152,7 @@ class Engine:
 
     def draw(self, fn, s, length=0):
         now = time.time()
+        self._gap("draw", now)
         live = fn in THEMES and now - self.mic["at"] < 1.5   # the phone stopped (or locked): fade out
         self.mic_k = max(0.0, min(1.0, self.mic_k + (1 if live else -1) / (FPS * 1.5)))
         if self.mic_k > 0:
@@ -628,7 +639,21 @@ class Engine:
             self.status["theme_now"] = THEMES[cur]
             log("theme:", THEMES[cur])
         ac = self.album_cols()
+        mh = self.cfg["music_hue"]
+        if mh in ("team", "all") and now - self.mic["at"] < 1.5:   # the music's party: Hue joins in, slowly
+            cols = ac or [tuple(c[:3]) for c in BAND_COLOURS[::2]]
+            for d in self.scenes:
+                if d.ok:
+                    self.safe(d.music, [tuple(c[:3]) for c in cols], self.bars.energy, mh == "all")
+            self.theme["party"] = True
+        elif self.theme.get("party"):   # music over: lamps back as they were, team lights back to the theme
+            for d in self.scenes:
+                if d.ok:
+                    self.safe(d.music_end)   # (then the theme goes back on, below, if the team lights follow it)
+            self.theme.update(party=False, hue=None)
         want = (("album",) + tuple(map(tuple, ac)) if ac else cur) if self.cfg["theme_hue"] else None
+        if self.theme.get("party"):
+            want = self.theme.get("hue")   # the party has the team lights: don't put the theme over it
         if want != self.theme.get("hue") or (want and now - self.theme.get("hue_at", 0) > 600):
             for d in self.scenes:   # every 10 min too: lights that were off at the change get it, and so on
                 if d.ok and want:

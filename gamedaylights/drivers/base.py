@@ -111,5 +111,11 @@ class SceneDriver(Driver):
     def interrupt(self):
         """Stop any running effect (a button was pressed)."""
 
+    def music(self, cols, energy, flash=False):
+        """While music plays (the visualizer): slow, smooth changes to these colours (rgb tuples), energy 0..1."""
+
+    def music_end(self):
+        """The music stopped: put back anything music() changed."""
+
     def theme(self, look):
         """Between games: show a theme's look (effects.THEME_HUE entry) without taking the lights over."""

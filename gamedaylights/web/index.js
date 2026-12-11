@@ -46,6 +46,7 @@ $('th_shuffle').onclick = () => theme('shuffle');
 $('th_off').onclick = () => theme('off');
 
 async function theme(v) { await act('theme', {v}); load(); }
+$('musichue').onchange = async (e) => { await act('settings', {music_hue: e.target.value}); load(); };
 $('vzalbum').onchange = async (e) => { await act('settings', {viz_album: e.target.checked}); load(); };
 $('thhue').onchange = async (e) => { await act('settings', {theme_hue: e.target.checked}); load(); };
 
@@ -182,6 +183,8 @@ async function load() {
   }
   for (const b of $('vizs').children) b.classList.toggle('on', b.id === 'vz_' + S.viz);
   $('vzalbumrow').classList.toggle('hidden', !S.airplay);
+  $('musichuerow').classList.toggle('hidden', !S.has_hue);
+  if (document.activeElement !== $('musichue')) $('musichue').value = S.music_hue || 'off';
   $('vzalbum').checked = !!S.viz_album;
   const np = S.now_playing;
   $('np').classList.toggle('hidden', !np);

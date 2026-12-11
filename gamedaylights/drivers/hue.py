@@ -37,6 +37,7 @@ class Hue(SceneDriver):
         self.caps = {}   # light id -> {"gradient": bool, "sparkle": bool, "effects": bool}
         self.gen, self.flashing, self.home = 0, False, None
         self.tv_lock = threading.Lock()
+        self.party_busy, self.party_saved, self.party_ph = False, None, 0.0
 
     def req(self, path, body=None):
         return _api(self.host, self.key, path, body)
@@ -135,6 +136,57 @@ class Hue(SceneDriver):
                 b["effects"] = {"effect": fx if fx in self.caps[i]["fx"] else "no_effect"}
             return b
         self.put([i for i in self.team_ids if self.caps[i]["color"]], body)
+
+    # ---- music (the visualizer's party) ----
+    def music(self, cols, energy, flash=False):
+        """About once a second while music plays: team lights (and, with flash, the flash-on-score lights that
+        are on) fade over a second to these colours, brighter with louder music, the colours slowly moving round.
+        Everything is put back as it was when the music stops (music_end)."""
+        if not self.ok or self.active or self.party_busy:
+            return
+        self.party_busy = True
+        threading.Thread(target=self._music, args=(cols, energy, flash), daemon=True).start()
+
+    def _music(self, cols, energy, flash):
+        try:
+            if self.party_saved is None:   # how they are now, to put back when the music stops
+                saved = {}
+                for i in self.team_ids + (self.flash_ids if flash else []):
+                    l = self.req(f"light/{i}")[0]
+                    if l["on"]["on"] or i in self.team_ids:
+                        saved[i] = self.snapshot(l)
+                self.party_saved = saved
+            self.party_ph += 0.25 + 0.75 * energy
+            ph, n = int(self.party_ph), len(cols)
+            bri = round(35 + 65 * min(1.0, energy * 1.4))
+            dyn = {"duration": 1000}
+
+            def team(i, k):
+                b = {"dimming": {"brightness": bri}, "dynamics": dyn}
+                if self.caps[i]["gradient"]:
+                    b["gradient"] = {"points": [{"color": {"xy": srgb_to_xy(cols[(j + ph) % n])}} for j in range(5)],
+                                     **({"mode": "interpolated_palette"} if "interpolated_palette" in self.caps[i]["modes"] else {})}
+                else:
+                    b["color"] = {"xy": srgb_to_xy(cols[(k + ph) % n])}
+                if self.caps[i]["effects"]:
+                    b["effects"] = {"effect": "no_effect"}
+                return b
+            self.put([i for i in self.team_ids if self.caps[i]["color"]], team)
+            if flash:
+                self.put([i for i in self.party_saved if i not in self.team_ids], lambda i, k: {"color": {"xy": srgb_to_xy(cols[(k + ph + 2) % n])},
+                                                                     "dimming": {"brightness": bri}, "dynamics": dyn})
+        except Exception as e:
+            log("hue music error:", e)
+        finally:
+            self.party_busy = False
+
+    def music_end(self):
+        saved, self.party_saved = self.party_saved, None
+        for i, body in (saved or {}).items():
+            try:
+                self.req(f"light/{i}", dict(body, dynamics={"duration": 1500}))
+            except Exception as e:
+                log("hue error:", e)
 
     def release(self):
         self.gen += 1
