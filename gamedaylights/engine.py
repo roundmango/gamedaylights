@@ -10,13 +10,16 @@ Timing (ported unchanged from the original script, where it was "right on the ma
     play, delay = tap - play wallclock (picking the play closest to the current delay).
   * "I saw the score" button: if the delay was tap-calibrated recently, it corrects feed_lag instead.
 """
+import base64
 import collections
+import json
 import random
 import threading
 import time
 
 from . import colors, drivers, sounds
 from .effects import BAND_COLOURS, THEME_HUE, THEME_LENGTH, THEMES, Bars, Show, visualizer
+from .config import data_dir
 from .leagues import LEAGUES, league_of
 from .util import log
 
@@ -44,7 +47,12 @@ class Engine:
         self.bars, self.bars_at = Bars(), 0.0
         self.viz_state = {}
         self.gaps = {}
-        self.album = {}   # AirPlay: title, artist, album, art (image bytes), colours, at   # device id -> a visualizer's own state (rings, sparkles...)
+        self.album = {}   # AirPlay: title, artist, album, art (image bytes), colours, at
+        try:   # the last song's cover, from before a restart
+            j = json.loads((data_dir() / "airplay-cover.json").read_text())
+            self.album.update(art=base64.b64decode(j["art"]), colours=[tuple(c) for c in j["colours"] or []] or None)
+        except (OSError, ValueError, KeyError):
+            pass   # device id -> a visualizer's own state (rings, sparkles...)
         self.mic_k = 0.0   # how far the tree is dancing: 0..1, eased in and out
 
     # ---------- devices ----------
@@ -114,6 +122,14 @@ class Engine:
         if art is not None:
             a.update(art=art or None, colours=colours)
             log(f"airplay: cover, colours {colours}" if art else "airplay: no cover")
+            try:   # kept, so a restart mid-song doesn't lose it (AirPlay sends the cover once, as the song starts)
+                f = data_dir() / "airplay-cover.json"
+                if art:
+                    f.write_text(json.dumps({"art": base64.b64encode(art).decode(), "colours": colours}))
+                else:
+                    f.unlink(missing_ok=True)
+            except OSError as e:
+                log("airplay: couldn't keep the cover:", e)
         if track.get("title") and track.get("title") != a.get("title"):
             log(f"airplay: {track.get('title')} - {track.get('artist')}")
         if track.get("title"):
