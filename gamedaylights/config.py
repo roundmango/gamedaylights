@@ -41,6 +41,7 @@ DEFAULT_CONFIG = {
     "delay": {"default": 40.0},   # per team ("nfl:CIN": 8.0) or league ("nhl": 41.0) once set, else default
     "team_settings": {},    # team key -> overrides of TEAM_DEFAULTS
     "theme": None,          # None | "shuffle" | a theme id
+    "music": None,          # a Sonos device id: the theme dances while it plays music (not TV), else None
     "shuffle_minutes": 5,
 }
 

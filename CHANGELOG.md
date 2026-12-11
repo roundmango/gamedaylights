@@ -2,6 +2,12 @@
 
 Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
 
+## Unreleased
+
+- **Dance to music**: between games, the chosen look pulses along while a Sonos speaker plays music
+  (Settings on the game page: "Dance to music on"). Sonos doesn't share its sound, so the tempo is
+  picked per song rather than heard; TV sound doesn't count.
+
 ## 0.5.0: New logo and a nicer game page
 
 - **New logo**: lights draped over a TV that's celebrating. Used for the browser tab, the page header,
