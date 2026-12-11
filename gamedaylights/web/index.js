@@ -62,11 +62,14 @@ async function micStart() {
   } catch (e) { toast('No microphone: ' + e.message); return; }
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   const an = ctx.createAnalyser();
-  an.fftSize = 1024; an.smoothingTimeConstant = 0;
+  an.fftSize = 2048; an.smoothingTimeConstant = 0.5; an.minDecibels = -90; an.maxDecibels = -20;
   ctx.createMediaStreamSource(stream).connect(an);
   const freq = new Uint8Array(an.frequencyBinCount), wave = new Float32Array(an.fftSize);
   const hz = ctx.sampleRate / an.fftSize, lo = Math.max(1, Math.round(40 / hz)), hi = Math.max(lo + 1, Math.round(160 / hz));
   let avg = 0, lastBeat = 0, beat = 0, peak = 0.02, lastSend = 0, lock = null;
+  // 8 bands, log-spaced 50 Hz .. 10 kHz, each scaled to its own recent range (so the hi-hats move as much as the bass)
+  const NB = 8, edges = [...Array(NB + 1)].map((_, i) => Math.max(1, Math.round(50 * Math.pow(200, i / NB) / hz)));
+  const bmax = new Array(NB).fill(0.3), bmin = new Array(NB).fill(0.1);
   try { lock = await navigator.wakeLock.request('screen'); } catch (e) { /* the screen may sleep: keep it on */ }
   const tick = () => {
     an.getByteFrequencyData(freq);
@@ -82,9 +85,18 @@ async function micStart() {
     let hit = false;
     if (bass > avg * 1.25 + 0.02 && now - lastBeat > 280) { beat++; lastBeat = now; hit = true; }   // a kick / bass hit
     avg = avg * 0.94 + bass * 0.06;
-    if (hit || now - lastSend > 100) {
+    const bands = [];
+    for (let b = 0; b < NB; b++) {
+      let v = 0, n = 0;
+      for (let i = edges[b]; i < Math.max(edges[b] + 1, edges[b + 1]); i++) { v = Math.max(v, freq[i] || 0); n++; }
+      v /= 255;
+      bmax[b] = Math.max(v, bmax[b] * 0.997, bmin[b] + 0.15);
+      bmin[b] = Math.min(v, bmin[b] + 0.0008);
+      bands.push(Math.round(Math.max(0, Math.min(1, (v - bmin[b]) / (bmax[b] - bmin[b]))) ** 1.5 * 100) / 100);
+    }
+    if (hit || now - lastSend > 50) {
       lastSend = now;
-      api('mic', {loud: Math.min(1, rms / peak), beat}).catch(() => {});
+      api('mic', {loud: Math.min(1, rms / peak), beat, bands}).catch(() => {});
     }
   };
   mic = {stream, ctx, lock, timer: setInterval(tick, 25)};
@@ -164,8 +176,8 @@ async function load() {
   $('thhue').checked = !!S.theme_hue;
   $('dancenote').textContent = !S.theme ? 'Pick a look above first: that\'s what dances to the music.'
     : mic ? (S.dancing ? 'Dancing. Keep this page open near the speaker.' : 'Listening...')
-    : 'Uses this phone\'s microphone: the look pulses to what it hears. Keep this page open near the speaker. '
-      + 'Only a loudness level and a beat count leave the phone, and only to your lights.';
+    : 'Uses this phone\'s microphone: the tree becomes a music visualizer, bass to treble round the tree. Keep this page open near the speaker. '
+      + 'Only sound levels leave the phone, and only to your lights.';
   for (const b of document.querySelectorAll('[id^=th_]')) b.classList.remove('on');
   const el = $('th_' + (S.theme || 'off')); if (el) el.classList.add('on');
   $('thnow').textContent = S.theme ? 'On now: ' + (S.theme_now || 'waiting for the game to end') + (S.theme === 'shuffle' ? ' (shuffling)' : '')

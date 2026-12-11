@@ -434,21 +434,49 @@ THEME_HUE = {
 THEME_LENGTH = 15   # only matters for the demo loop; themes run until changed
 
 
-def dance(frame, layout, loud, since_beat, k):
-    """A theme moving to music heard by a phone's mic. The tree's brightness follows how loud it is
-    (55% when quiet), each beat swells it to full (a quick soft rise, a slower fall: no flashing) and
-    sends a soft band of light up the tree. loud: 0..1; since_beat: seconds since the last beat;
-    k: 0 (still) .. 1 (dancing), for fading in and out."""
-    t = since_beat
-    swell = t / 0.05 if t < 0.05 else math.exp(-(t - 0.05) / 0.3)
-    level = 1 - k * (1 - min(1.0, 0.55 + 0.15 * loud + 0.3 * swell))
-    h = t / 0.8 * 1.3 - 0.15   # the band's height: bottom to past the top in 0.8 s
+BANDS = 8
+# bass .. treble: red, orange, yellow, green, teal, blue, violet, magenta
+BAND_COLOURS = [(255, 0, 0, 0), (255, 90, 0, 0), (255, 200, 0, 0), (40, 255, 0, 0), (0, 255, 150, 0),
+                (0, 90, 255, 0), (120, 0, 255, 0), (255, 0, 160, 0)]
+
+
+class Bars:
+    """A spectrum analyser's bars, from a phone mic's band levels: they jump up, fall back smoothly,
+    and each has a peak dot that hangs a moment then drops."""
+
+    def __init__(self):
+        self.level, self.peak, self.hold = [0.0] * BANDS, [0.0] * BANDS, [0.0] * BANDS
+
+    def step(self, bands, dt):
+        for b in range(BANDS):
+            v = max(0.0, min(1.0, bands[b] if b < len(bands) else 0.0))
+            lv = self.level[b]
+            self.level[b] = lv + (v - lv) * (0.6 if v > lv else min(1.0, dt * 6))   # fast up, smooth down
+            if self.level[b] >= self.peak[b]:
+                self.peak[b], self.hold[b] = self.level[b], 0.35
+            elif self.hold[b] > 0:
+                self.hold[b] -= dt
+            else:
+                self.peak[b] = max(self.level[b], self.peak[b] - dt * 0.6)
+
+
+def visualizer(layout, bars, since_beat):
+    """A spectrum analyser on the LEDs: bass to treble round the tree (mirrored, so every side shows the
+    whole range), each band a bar of its colour rising from the bottom with a white peak dot above it.
+    Above the bars a dim glow of the band colour (never black); each beat lifts that glow briefly."""
+    kick = math.exp(-since_beat / 0.18) if since_beat < 1 else 0.0
+    glow = 0.05 + 0.2 * kick
     out = []
-    for i, c in enumerate(frame):
-        band = math.exp(-((layout.y[i] - h) / 0.09) ** 2) * k if t < 1 else 0.0
-        g = min(1.0, level + 0.35 * band)
-        r, gr, b, w = (tuple(c) + (0,))[:4]
-        out.append((r * g, gr * g, b * g, min(255.0, w * g + 70 * band)))
+    for i in range(len(layout.y)):
+        y, a = layout.y[i], layout.a[i]
+        u = (a * 2) % 1
+        b = min(BANDS - 1, int((1 - abs(2 * u - 1)) * BANDS))
+        c = BAND_COLOURS[b]
+        h, pk = bars.level[b], bars.peak[b]
+        edge = max(0.0, min(1.0, (h - y) / 0.06 + 0.5))   # a soft top to the bar
+        g = glow + (1 - glow) * edge
+        dot = max(0.0, 1 - abs(y - pk - 0.03) / 0.035) if pk > 0.04 else 0.0
+        out.append((c[0] * g, c[1] * g, c[2] * g, 200 * dot))
     return out
 
 

@@ -16,7 +16,7 @@ import threading
 import time
 
 from . import colors, drivers, sounds
-from .effects import THEME_HUE, THEME_LENGTH, THEMES, Show, dance
+from .effects import THEME_HUE, THEME_LENGTH, THEMES, Bars, Show, visualizer
 from .leagues import LEAGUES, league_of
 from .util import log
 
@@ -40,7 +40,8 @@ class Engine:
         self.last_frame = {}   # device id -> the frame it shows now
         self.fade = None       # {"t0", "from": {device id: frame}}: blending out of what was showing
         # music heard by a phone's mic (the game page's "Dance to music"): loudness, last beat, last heard
-        self.mic = {"loud": 0.0, "beat": 0, "beat_at": 0.0, "at": 0.0}
+        self.mic = {"loud": 0.0, "beat": 0, "beat_at": 0.0, "at": 0.0, "bands": []}
+        self.bars, self.bars_at = Bars(), 0.0
         self.mic_k = 0.0   # how far the tree is dancing: 0..1, eased in and out
 
     # ---------- devices ----------
@@ -104,9 +105,10 @@ class Engine:
         """The next frames blend in from what's showing now, over FADE seconds (no jump after an effect)."""
         self.fade = {"t0": time.time(), "from": dict(self.last_frame)}
 
-    def heard(self, loud, beat):
-        """A phone's mic report (about 10 a second): loudness 0..1 and its beat counter."""
+    def heard(self, loud, beat, bands=()):
+        """A phone's mic report (about 20 a second): loudness 0..1, its beat counter, band levels 0..1."""
         m, now = self.mic, time.time()
+        m["bands"] = [max(0.0, min(1.0, float(v))) for v in list(bands)[:16]]
         if beat != m["beat"]:
             m["beat"], m["beat_at"] = beat, now
         m["loud"], m["at"] = max(0.0, min(1.0, float(loud))), now
@@ -115,6 +117,9 @@ class Engine:
         now = time.time()
         live = fn in THEMES and now - self.mic["at"] < 1.5   # the phone stopped (or locked): fade out
         self.mic_k = max(0.0, min(1.0, self.mic_k + (1 if live else -1) / (FPS * 1.5)))
+        if self.mic_k > 0:
+            dt, self.bars_at = min(0.2, now - self.bars_at), now
+            self.bars.step(self.mic["bands"] if live else [], dt)
         fade = self.fade if self.fade and now - self.fade["t0"] < FADE else None
         if fade:
             k = (now - fade["t0"]) / FADE
@@ -125,8 +130,9 @@ class Engine:
                 continue
             try:
                 f = getattr(show, fn)(s, length) if fn != "team" else show.team(s)
-                if self.mic_k > 0 and fn in THEMES:
-                    f = dance(f, show.t, self.mic["loud"], now - self.mic["beat_at"], self.mic_k)
+                if self.mic_k > 0 and fn in THEMES:   # the visualizer, blended in over the theme as it starts / stops
+                    v, k2 = visualizer(show.t, self.bars, now - self.mic["beat_at"]), self.mic_k
+                    f = [tuple(x + (y - x) * k2 for x, y in zip((tuple(o) + (0,))[:4], n)) for o, n in zip(f, v)]
                 old = fade["from"].get(d.id) if fade else None
                 if old and len(old) == len(f):
                     f = [tuple(a + (b - a) * k for a, b in zip(o, n)) for o, n in zip(old, f)]

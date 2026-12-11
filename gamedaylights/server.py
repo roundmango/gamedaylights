@@ -317,7 +317,7 @@ def make_handler(app):
                     cfg.save()
                 e.reload = True
             elif p == "/api/mic":   # the game page's "Dance to music": what the phone's mic hears
-                e.heard(b.get("loud", 0), int(b.get("beat", 0)))
+                e.heard(b.get("loud", 0), int(b.get("beat", 0)), b.get("bands") or [])
             elif p == "/api/teams":
                 teams = [t for t in b.get("teams", []) if isinstance(t, str) and t.split(":", 1)[0] in LEAGUES]
                 cfg.update(teams=list(dict.fromkeys(teams)))
