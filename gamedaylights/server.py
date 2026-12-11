@@ -326,7 +326,7 @@ def make_handler(app):
                     if k in b:
                         cfg[k] = b[k]
                 if "music" in b:
-                    cfg["music"] = b["music"] if b["music"] in [d["id"] for d in cfg["devices"] if d["type"] == "sonos"] else None
+                    cfg["music"] = b["music"] if b["music"] in [d.id for d in e.devices if d.type == "sonos"] else None
                     e.load_music()
                 cfg.save()
                 if b.get("delay_preset") in DELAY_PRESETS:
