@@ -442,31 +442,93 @@ BAND_COLOURS = [(255, 0, 0, 0), (255, 90, 0, 0), (255, 200, 0, 0), (40, 255, 0, 
 
 
 class Bars:
-    """A spectrum analyser's bars, from a phone mic's band levels: they jump up, fall back smoothly,
-    and each has a peak dot that hangs a moment then drops."""
+    """Band levels from the music, smoothed so nothing flickers: level rises quickly (60 ms) and falls back
+    gently (350 ms); slow is a calmer version (0.5 s) for the smooth styles; energy is slow's average.
+    Each band also has a peak that hangs a moment then drops."""
 
     def __init__(self):
         self.level, self.peak, self.hold = [0.0] * BANDS, [0.0] * BANDS, [0.0] * BANDS
+        self.slow, self.energy = [0.0] * BANDS, 0.0
 
     def step(self, bands, dt):
+        up, down, calm = 1 - math.exp(-dt / 0.06), 1 - math.exp(-dt / 0.35), 1 - math.exp(-dt / 0.5)
         for b in range(BANDS):
             v = max(0.0, min(1.0, bands[b] if b < len(bands) else 0.0))
             lv = self.level[b]
-            self.level[b] = lv + (v - lv) * (0.6 if v > lv else min(1.0, dt * 6))   # fast up, smooth down
+            self.level[b] = lv + (v - lv) * (up if v > lv else down)
+            self.slow[b] += (v - self.slow[b]) * calm
             if self.level[b] >= self.peak[b]:
                 self.peak[b], self.hold[b] = self.level[b], 0.35
             elif self.hold[b] > 0:
                 self.hold[b] -= dt
             else:
                 self.peak[b] = max(self.level[b], self.peak[b] - dt * 0.6)
+        self.energy = sum(self.slow) / BANDS
+
+
+def swell(since_beat):
+    """A beat's soft swell: up in 80 ms, back down over about half a second. 0..1."""
+    t = since_beat
+    return t / 0.08 if t < 0.08 else math.exp(-(t - 0.08) / 0.5)
+
+
+def _along(cols, p):
+    """A colour at position p (wraps at 1) along a smooth loop through cols."""
+    p = (p % 1) * len(cols)
+    k = p % 1
+    k = k * k * (3 - 2 * k)
+    return mix(cols[int(p) % len(cols)], cols[(int(p) + 1) % len(cols)], k)
+
+
+def v_glow(layout, bars, since_beat, now, st, base):
+    """Calm and smooth: the colours drift slowly round and up the tree, the whole tree breathing with the
+    music: the bottom with the bass, the top with the highs, and a soft swell on each beat."""
+    dt = min(0.1, now - st.get("gl_at", now))
+    st["gl_at"] = now
+    st["gl"] = (st.get("gl", 0.0) + dt * (0.015 + 0.06 * bars.energy)) % 1
+    cols = st["cols"][::2] if st.get("album") else st["cols"]
+    bass, high = sum(bars.slow[:2]) / 2, sum(bars.slow[4:]) / 4
+    sw = swell(since_beat) if since_beat < 2 else 0.0
+    out = []
+    for y, a in zip(layout.y, layout.a):
+        c = _along(cols, a * 0.5 + y * 0.35 + st["gl"])
+        g = min(1.0, 0.3 + 0.45 * (bass + (high - bass) * y) + 0.25 * sw * (1 - 0.4 * y))
+        out.append(tuple(x * g for x in c))
+    return out
+
+
+def v_waves(layout, bars, since_beat, now, st, base):
+    """Soft waves of colour flowing up the tree, faster when the music is busier; each beat sends a wide,
+    gentle wave of light up through them."""
+    dt = min(0.1, now - st.get("wv_at", now))
+    st["wv_at"] = now
+    st["wv"] = (st.get("wv", 0.0) + dt * (0.06 + 0.3 * bars.energy)) % 1
+    waves = st.setdefault("waves", [])
+    beat_at = round(now - since_beat, 2)
+    if since_beat < 0.3 and abs(beat_at - st.get("wv_beat", 0)) > 0.05:
+        st["wv_beat"] = beat_at
+        waves.append(beat_at)
+    waves[:] = [w for w in waves if now - w < 2.6]
+    cols = st["cols"][::2] if st.get("album") else st["cols"]
+    g0 = 0.3 + 0.35 * bars.energy
+    out = []
+    for y, a in zip(layout.y, layout.a):
+        c = _along(cols, y * 0.8 - st["wv"] + a * 0.15)
+        lift = 0.0
+        for w in waves:
+            age = now - w
+            h = age * 0.5 - 0.2
+            lift += math.exp(-((y - h) / 0.16) ** 2) * (1 - age / 2.6) * 0.55
+        g = min(1.0, g0 + lift)
+        out.append(tuple(x * g for x in c))
+    return out
 
 
 def v_spectrum(layout, bars, since_beat, now, st, base):
     """A spectrum analyser on the LEDs: bass to treble round the tree (mirrored, so every side shows the
     whole range), each band a bar of its colour rising from the bottom with a white peak dot above it.
     Above the bars a dim glow of the band colour (never black); each beat lifts that glow briefly."""
-    kick = math.exp(-since_beat / 0.18) if since_beat < 1 else 0.0
-    glow = 0.05 + 0.2 * kick
+    glow = 0.06 + 0.14 * (swell(since_beat) if since_beat < 2 else 0.0)
     out = []
     for i in range(len(layout.y)):
         y, a = layout.y[i], layout.a[i]
@@ -474,10 +536,10 @@ def v_spectrum(layout, bars, since_beat, now, st, base):
         b = min(BANDS - 1, int((1 - abs(2 * u - 1)) * BANDS))
         c = st["cols"][b]
         h, pk = bars.level[b], bars.peak[b]
-        edge = max(0.0, min(1.0, (h - y) / 0.06 + 0.5))   # a soft top to the bar
+        edge = max(0.0, min(1.0, (h - y) / 0.15 + 0.5))   # a soft top to the bar
         g = glow + (1 - glow) * edge
-        dot = max(0.0, 1 - abs(y - pk - 0.03) / 0.035) if pk > 0.04 else 0.0
-        out.append((c[0] * g, c[1] * g, c[2] * g, 200 * dot))
+        dot = max(0.0, 1 - abs(y - pk - 0.04) / 0.08) if pk > 0.04 else 0.0
+        out.append((c[0] * g, c[1] * g, c[2] * g, 90 * dot))
     return out
 
 
@@ -511,13 +573,13 @@ def v_rings(layout, bars, since_beat, now, st, base):
         st["ring_beat"] = beat_at
         rings.append((beat_at, st["cols"][_loudest(bars)]))
     rings[:] = [r for r in rings if now - r[0] < 1.6]
-    bg = scale(st["cols"][_loudest(bars)], 0.06 + 0.1 * sum(bars.level) / BANDS)
+    bg = scale(st["cols"][max(range(BANDS), key=lambda b: bars.slow[b])], 0.08 + 0.15 * bars.energy)
     out = []
     for y in layout.y:
         c = list(bg)
         for t0, col in rings:
-            h = (now - t0) * 0.9 - 0.1
-            k = math.exp(-((y - h) / 0.07) ** 2) * (1 - (now - t0) / 1.6)
+            h = (now - t0) * 0.7 - 0.12
+            k = math.exp(-((y - h) / 0.12) ** 2) * (1 - (now - t0) / 1.6)
             for n in range(4):
                 c[n] = min(255.0, c[n] + col[n] * k)
         out.append(tuple(c))
@@ -575,7 +637,8 @@ def v_theme(layout, bars, since_beat, now, st, base):
     return [tuple(v * g for v in (tuple(c) + (0,))[:4]) for c in base]
 
 
-VISUALIZERS = {"spectrum": ("Spectrum", v_spectrum), "meter": ("Level meter", v_meter), "rings": ("Beat rings", v_rings),
+VISUALIZERS = {"glow": ("Glow (smooth)", v_glow), "waves": ("Colour waves (smooth)", v_waves),
+               "spectrum": ("Spectrum", v_spectrum), "meter": ("Level meter", v_meter), "rings": ("Beat rings", v_rings),
                "sparkle": ("Glitter", v_sparkle), "rainbow": ("Rainbow swirl", v_rainbow), "theme": ("Your look, dancing", v_theme)}
 
 
@@ -591,9 +654,9 @@ def band_colours(cols):
     return out
 
 
-def visualizer(layout, bars, since_beat, style="spectrum", now=0.0, st=None, base=None, cols=None):
+def visualizer(layout, bars, since_beat, style="glow", now=0.0, st=None, base=None, cols=None):
     """cols: colours to use (an album cover's) instead of the spectrum's red-to-magenta."""
-    fn = VISUALIZERS.get(style, VISUALIZERS["spectrum"])[1]
+    fn = VISUALIZERS.get(style, VISUALIZERS["glow"])[1]
     st = st if st is not None else {}
     st["cols"], st["album"] = band_colours(cols), bool(cols)
     return fn(layout, bars, since_beat, now, st, base or [(0, 0, 0, 0)] * len(layout.y))

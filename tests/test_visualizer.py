@@ -15,7 +15,8 @@ class TestVisualizer(unittest.TestCase):
     def test_bars_rise_fast_fall_smooth_peak_hangs(self):
         b = Bars()
         b.step([1.0] * 8, 0.03)
-        self.assertGreater(b.level[0], 0.5)
+        b.step([1.0] * 8, 0.03)
+        self.assertGreater(b.level[0], 0.5)   # up in a couple of frames
         for _ in range(5):
             b.step([0.0] * 8, 0.03)
         self.assertGreater(b.level[0], 0.1)   # falls back smoothly
@@ -24,7 +25,7 @@ class TestVisualizer(unittest.TestCase):
     def test_frame(self):
         lay, b = Lay(), Bars()
         b.level = [0.5] * 8
-        f = visualizer(lay, b, 5.0)
+        f = visualizer(lay, b, 5.0, "spectrum")
         self.assertEqual(len(f), lay.n)
         low = [c for c, y in zip(f, lay.y) if y < 0.3]
         high = [c for c, y in zip(f, lay.y) if y > 0.7]
@@ -35,8 +36,8 @@ class TestVisualizer(unittest.TestCase):
 
     def test_beat_lifts_the_glow(self):
         lay, b = Lay(), Bars()
-        quiet = max(visualizer(lay, b, 5.0)[-1][:3])
-        kick = max(visualizer(lay, b, 0.0)[-1][:3])
+        quiet = max(visualizer(lay, b, 5.0, "spectrum")[-1][:3])
+        kick = max(visualizer(lay, b, 0.08, "spectrum")[-1][:3])
         self.assertGreater(kick, quiet * 3)
 
 
@@ -136,3 +137,20 @@ class TestAlbum(unittest.TestCase):
         b.level = [0.6] * 8
         f = visualizer(Lay(), b, 5.0, "rainbow", 1.0, {}, None, [(255, 0, 0), (0, 0, 255)])
         self.assertTrue(all(c[1] < 1 for c in f))   # only reds, blues and blends: no green from the rainbow
+
+
+class TestSmooth(unittest.TestCase):
+    def test_smooth_styles_dont_flicker_on_jittery_input(self):
+        import random
+        from gamedaylights.effects import Bars, visualizer
+        random.seed(1)
+        lay = Lay(250)
+        for style in ("glow", "waves"):
+            b, st, prev, worst = Bars(), {}, None, 0.0
+            for k in range(120):   # 30 fps, levels jumping around every frame like a raw analyser
+                b.step([random.random() for _ in range(8)], 1 / 30)
+                f = visualizer(lay, b, (k % 15) / 30, style, 100 + k / 30, st, None, [(255, 100, 0), (0, 80, 255)])
+                if prev and k > 30:
+                    worst = max(worst, max(abs(x - y) for c, d in zip(f, prev) for x, y in zip(c, d)))
+                prev = f
+            self.assertLess(worst, 45, style)   # a frame never jumps more than ~18% on any LED channel
