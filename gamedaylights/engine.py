@@ -42,6 +42,7 @@ class Engine:
         # music heard by a phone's mic (the game page's "Dance to music"): loudness, last beat, last heard
         self.mic = {"loud": 0.0, "beat": 0, "beat_at": 0.0, "at": 0.0, "bands": []}
         self.bars, self.bars_at = Bars(), 0.0
+        self.viz_state = {}   # device id -> a visualizer's own state (rings, sparkles...)
         self.mic_k = 0.0   # how far the tree is dancing: 0..1, eased in and out
 
     # ---------- devices ----------
@@ -131,7 +132,9 @@ class Engine:
             try:
                 f = getattr(show, fn)(s, length) if fn != "team" else show.team(s)
                 if self.mic_k > 0 and fn in THEMES:   # the visualizer, blended in over the theme as it starts / stops
-                    v, k2 = visualizer(show.t, self.bars, now - self.mic["beat_at"]), self.mic_k
+                    st = self.viz_state.setdefault(d.id, {})
+                    v = visualizer(show.t, self.bars, now - self.mic["beat_at"], self.cfg["viz"], now, st, f)
+                    k2 = self.mic_k
                     f = [tuple(x + (y - x) * k2 for x, y in zip((tuple(o) + (0,))[:4], n)) for o, n in zip(f, v)]
                 old = fade["from"].get(d.id) if fade else None
                 if old and len(old) == len(f):

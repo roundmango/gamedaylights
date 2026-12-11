@@ -172,6 +172,14 @@ async function load() {
     }
     themesBuilt = true;
   }
+  if (!$('vizs').children.length && S.visualizers) {
+    for (const [k, n] of Object.entries(S.visualizers)) {
+      const b = document.createElement('button'); b.id = 'vz_' + k; b.textContent = n;
+      b.onclick = async () => { await act('settings', {viz: k}); load(); };
+      $('vizs').appendChild(b);
+    }
+  }
+  for (const b of $('vizs').children) b.classList.toggle('on', b.id === 'vz_' + S.viz);
   $('thhuerow').classList.toggle('hidden', !S.has_hue);
   $('thhue').checked = !!S.theme_hue;
   $('dancenote').textContent = !S.theme ? 'Pick a look above first: that\'s what dances to the music.'

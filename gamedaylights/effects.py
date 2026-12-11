@@ -6,6 +6,7 @@ Every pattern is a function of time `s` and each LED's height `y` (0 bottom .. 1
 real tree (smooth stripes, no black gaps, soft glints), so change with care.
 Colours are (r, g, b, w).
 """
+import colorsys
 import math
 import random
 
@@ -460,7 +461,7 @@ class Bars:
                 self.peak[b] = max(self.level[b], self.peak[b] - dt * 0.6)
 
 
-def visualizer(layout, bars, since_beat):
+def v_spectrum(layout, bars, since_beat, now, st, base):
     """A spectrum analyser on the LEDs: bass to treble round the tree (mirrored, so every side shows the
     whole range), each band a bar of its colour rising from the bottom with a white peak dot above it.
     Above the bars a dim glow of the band colour (never black); each beat lifts that glow briefly."""
@@ -478,6 +479,101 @@ def visualizer(layout, bars, since_beat):
         dot = max(0.0, 1 - abs(y - pk - 0.03) / 0.035) if pk > 0.04 else 0.0
         out.append((c[0] * g, c[1] * g, c[2] * g, 200 * dot))
     return out
+
+
+def _hue(h, v=1.0):
+    r, g, b = colorsys.hsv_to_rgb(h % 1, 1, 1)
+    return (255 * r * v, 255 * g * v, 255 * b * v, 0)
+
+
+def _loudest(bars):
+    return max(range(BANDS), key=lambda b: bars.level[b])
+
+
+def v_meter(layout, bars, since_beat, now, st, base):
+    """A level meter: the whole tree fills from the bottom with the music, green to yellow to red, peak line on top."""
+    lv = sum(bars.level) / BANDS
+    pk = sum(bars.peak) / BANDS
+    out = []
+    for y in layout.y:
+        c = (40, 255, 0) if y < 0.55 else (255, 200, 0) if y < 0.8 else (255, 0, 0)
+        g = 0.05 + 0.95 * max(0.0, min(1.0, (lv * 1.15 - y) / 0.05 + 0.5))
+        dot = max(0.0, 1 - abs(y - pk * 1.15 - 0.02) / 0.03) if pk > 0.04 else 0.0
+        out.append((c[0] * g, c[1] * g, c[2] * g, 220 * dot))
+    return out
+
+
+def v_rings(layout, bars, since_beat, now, st, base):
+    """Each beat sends a ring of light up the tree in the colour of the loudest band; a dim glow in between."""
+    rings = st.setdefault("rings", [])
+    beat_at = round(now - since_beat, 2)   # a new beat (however many frames ago it landed)
+    if since_beat < 0.3 and abs(beat_at - st.get("ring_beat", 0)) > 0.05:
+        st["ring_beat"] = beat_at
+        rings.append((beat_at, BAND_COLOURS[_loudest(bars)]))
+    rings[:] = [r for r in rings if now - r[0] < 1.6]
+    bg = scale(BAND_COLOURS[_loudest(bars)], 0.06 + 0.1 * sum(bars.level) / BANDS)
+    out = []
+    for y in layout.y:
+        c = list(bg)
+        for t0, col in rings:
+            h = (now - t0) * 0.9 - 0.1
+            k = math.exp(-((y - h) / 0.07) ** 2) * (1 - (now - t0) / 1.6)
+            for n in range(4):
+                c[n] = min(255.0, c[n] + col[n] * k)
+        out.append(tuple(c))
+    return out
+
+
+def v_sparkle(layout, bars, since_beat, now, st, base):
+    """Glitter: the highs set off sparkles in the band colours, the bass sets the glow under them."""
+    n = len(layout.y)
+    lv = st.get("sp")
+    if lv is None or len(lv) != n:
+        lv = st["sp"] = [[0.0, (0, 0, 0, 0)] for _ in range(n)]
+    dt = min(0.1, now - st.get("sp_at", now))
+    st["sp_at"] = now
+    treble = sum(bars.level[4:]) / 4
+    rate = n * dt * (0.3 + 5 * treble ** 1.5)   # new sparkles this frame
+    for _ in range(int(rate) + (1 if random.random() < rate % 1 else 0)):
+        k = random.randrange(n)
+        lv[k] = [1.0, BAND_COLOURS[random.randrange(BANDS)]]
+    bass = sum(bars.level[:2]) / 2
+    glow = scale(BAND_COLOURS[0], 0.04 + 0.25 * bass ** 2)
+    out = []
+    for k in range(n):
+        v, c = lv[k]
+        lv[k][0] = v * math.exp(-dt / 0.25)
+        out.append(tuple(max(g, x * v) for g, x in zip(glow, c)))
+    return out
+
+
+def v_rainbow(layout, bars, since_beat, now, st, base):
+    """A rainbow swirling round the tree, faster with louder music, brighter with the bass and on each beat."""
+    dt = min(0.1, now - st.get("rb_at", now))
+    st["rb_at"] = now
+    loud = sum(bars.level) / BANDS
+    st["ph"] = (st.get("ph", 0.0) + dt * (0.05 + 0.6 * loud)) % 1
+    kick = math.exp(-since_beat / 0.2) if since_beat < 1 else 0.0
+    v = min(1.0, 0.2 + 0.6 * sum(bars.level[:2]) / 2 + 0.3 * kick)
+    return [_hue(a + y * 0.5 + st["ph"], v) for y, a in zip(layout.y, layout.a)]
+
+
+def v_theme(layout, bars, since_beat, now, st, base):
+    """Your look, dancing: the theme you picked, its brightness following the music and swelling on each beat."""
+    t = since_beat
+    swell = t / 0.05 if t < 0.05 else math.exp(-(t - 0.05) / 0.3)
+    loud = sum(bars.level) / BANDS
+    g = min(1.0, 0.25 + 0.5 * loud + 0.35 * swell)
+    return [tuple(v * g for v in (tuple(c) + (0,))[:4]) for c in base]
+
+
+VISUALIZERS = {"spectrum": ("Spectrum", v_spectrum), "meter": ("Level meter", v_meter), "rings": ("Beat rings", v_rings),
+               "sparkle": ("Glitter", v_sparkle), "rainbow": ("Rainbow swirl", v_rainbow), "theme": ("Your look, dancing", v_theme)}
+
+
+def visualizer(layout, bars, since_beat, style="spectrum", now=0.0, st=None, base=None):
+    fn = VISUALIZERS.get(style, VISUALIZERS["spectrum"])[1]
+    return fn(layout, bars, since_beat, now, st if st is not None else {}, base or [(0, 0, 0, 0)] * len(layout.y))
 
 
 class Effect:

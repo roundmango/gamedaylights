@@ -76,3 +76,20 @@ class TestAirPlay(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestStyles(unittest.TestCase):
+    def test_every_style_draws_a_full_frame_over_time(self):
+        from gamedaylights.effects import VISUALIZERS, Bars, visualizer
+        lay, b = Lay(250), Bars()
+        base = [(100, 50, 0, 0)] * lay.n
+        for style in VISUALIZERS:
+            st = {}
+            for k in range(30):
+                b.step([0.8 if (k + i) % 3 else 0.2 for i in range(8)], 0.033)
+                f = visualizer(lay, b, (k % 10) * 0.05, style, 100 + k * 0.033, st, base)
+                self.assertEqual(len(f), lay.n, style)
+                for c in f:
+                    self.assertEqual(len(c), 4)
+                    self.assertTrue(all(0 <= v <= 255.001 for v in c), (style, c))
+            self.assertTrue(any(max(c[:3]) > 30 for c in f), style)   # it lights up with music
