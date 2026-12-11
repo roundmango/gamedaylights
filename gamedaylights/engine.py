@@ -16,8 +16,7 @@ import threading
 import time
 
 from . import colors, drivers, sounds
-from .effects import THEME_HUE, THEME_LENGTH, THEMES, Show, dance
-from .music import Music
+from .effects import THEME_HUE, THEME_LENGTH, THEMES, Show
 from .leagues import LEAGUES, league_of
 from .util import log
 
@@ -32,7 +31,7 @@ class Engine:
         self.requests = collections.deque()
         self.lock = threading.RLock()
         self.status = {"game": None, "last_score_at": None, "last_score": "", "hist": [], "taps": [],
-                       "cal_msg": "", "theme_now": None, "playing": None, "music_now": None}
+                       "cal_msg": "", "theme_now": None, "playing": None}
         self.devices, self.pixels, self.scenes, self.shows = [], [], [], {}
         self.reload = True
         self.theme = {"on": False, "cur": None, "since": 0, "t0": 0}
@@ -40,7 +39,6 @@ class Engine:
         self.last_keepalive = 0
         self.last_frame = {}   # device id -> the frame it shows now
         self.fade = None       # {"t0", "from": {device id: frame}}: blending out of what was showing
-        self.music, self.music_k = None, 0.0   # music mode: the speaker it follows, how far the tree is dancing
 
     # ---------- devices ----------
     def load_devices(self):
@@ -54,17 +52,8 @@ class Engine:
         self.scenes = [d for d in self.devices if d.kind == "scene"]
         self.speakers = [d for d in self.devices if d.plays_sound]
         self.shows = {d.id: Show(d) for d in self.pixels if d.ok}
-        self.load_music()
         self.reload = False
         self.next_start_retry = time.time() + 60
-
-    def load_music(self):
-        """Music mode follows the Sonos picked in Settings (cfg "music": its device id)."""
-        want = next((d for d in self.devices if d.type == "sonos" and d.id == self.cfg.get("music")), None)
-        if self.music and (not want or self.music.host != want.host):
-            self.music.stop(); self.music = None
-        if want and not self.music:
-            self.music = Music(want.host, want.name)
 
     def retry_failed(self):
         if time.time() < self.next_start_retry:
@@ -114,11 +103,6 @@ class Engine:
 
     def draw(self, fn, s, length=0):
         now = time.time()
-        beats = self.music.beats(now) if self.music and fn in THEMES else None
-        self.music_k = max(0.0, min(1.0, self.music_k + (1 if beats is not None else -1) / (FPS * 2)))   # 2 s in / out
-        if fn in THEMES:
-            self.status["music_now"] = self.music.song if beats is not None else None
-            self.last_beats = beats if beats is not None else getattr(self, "last_beats", 0)
         fade = self.fade if self.fade and now - self.fade["t0"] < FADE else None
         if fade:
             k = (now - fade["t0"]) / FADE
@@ -129,8 +113,6 @@ class Engine:
                 continue
             try:
                 f = getattr(show, fn)(s, length) if fn != "team" else show.team(s)
-                if self.music_k > 0 and fn in THEMES:
-                    f = dance(f, show.t, self.last_beats, self.music_k)
                 old = fade["from"].get(d.id) if fade else None
                 if old and len(old) == len(f):
                     f = [tuple(a + (b - a) * k for a, b in zip(o, n)) for o, n in zip(old, f)]

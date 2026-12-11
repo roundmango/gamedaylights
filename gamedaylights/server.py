@@ -165,8 +165,6 @@ class App:
             "devices": [d.status() for d in e.devices],
             "has_pixels": any(d.kind == "pixels" for d in e.devices),
             "has_hue": any(d.type == "hue" for d in e.devices), "theme_hue": cfg["theme_hue"],
-            "music": cfg.get("music"), "music_now": e.status["music_now"],
-            "sonos": [{"id": d.id, "name": d.name} for d in e.devices if d.type == "sonos"],
             "teams": cfg["teams"], "test_buttons": {l.id: l.test_buttons for l in LEAGUES.values()},
             "league_names": {l.id: l.name for l in LEAGUES.values()},
         }
@@ -325,9 +323,6 @@ def make_handler(app):
                 for k in ("celebrate_opp", "flags", "theme_hue", "pregame_minutes", "after_win_hours", "setup_done", "shuffle_minutes"):
                     if k in b:
                         cfg[k] = b[k]
-                if "music" in b:
-                    cfg["music"] = b["music"] if b["music"] in [d.id for d in e.devices if d.type == "sonos"] else None
-                    e.load_music()
                 cfg.save()
                 if b.get("delay_preset") in DELAY_PRESETS:
                     cfg.apply_preset(b["delay_preset"])

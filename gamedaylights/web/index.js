@@ -47,7 +47,6 @@ $('th_off').onclick = () => theme('off');
 
 async function theme(v) { await act('theme', {v}); load(); }
 $('thhue').onchange = async (e) => { await act('settings', {theme_hue: e.target.checked}); load(); };
-$('music').onchange = async (e) => { await act('settings', {music: e.target.value || null}); load(); };
 
 let teamInfo = {};
 async function loadTeamInfo(keys) {
@@ -109,16 +108,6 @@ async function load() {
   }
   $('thhuerow').classList.toggle('hidden', !S.has_hue);
   $('thhue').checked = !!S.theme_hue;
-  $('musicrow').classList.toggle('hidden', !(S.sonos && S.sonos.length));
-  const ms = $('music');
-  if (S.sonos && ms.options.length !== S.sonos.length + 1) {
-    ms.length = 1;
-    for (const d of S.sonos) { const o = document.createElement('option'); o.value = d.id; o.textContent = d.name; ms.appendChild(o); }
-  }
-  ms.value = S.music || '';
-  $('musicnow').textContent = !S.music ? 'The look pulses along while that speaker plays music (not TV sound).'
-    : !S.theme ? 'Pick a look above: that\'s what dances.'
-    : S.music_now ? 'Dancing to ' + S.music_now : 'Waiting for music (TV sound doesn\'t count).';
   for (const b of document.querySelectorAll('[id^=th_]')) b.classList.remove('on');
   const el = $('th_' + (S.theme || 'off')); if (el) el.classList.add('on');
   $('thnow').textContent = S.theme ? 'On now: ' + (S.theme_now || 'waiting for the game to end') + (S.theme === 'shuffle' ? ' (shuffling)' : '')
