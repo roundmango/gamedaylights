@@ -8,8 +8,8 @@ Downloads and Docker tags for each version are on the [releases page](https://gi
   tree into a music visualizer: a spectrum analyser with bass to treble round the tree, bars rising with the
   music, peak dots, and a glow on each beat. Only sound levels are sent to the lights; nothing is recorded.
   Needs the page over https (browsers only allow the microphone there) and a look picked; a game always takes over.
-- **Visualizer from AirPlay, no microphone**: run an AirPlay receiver (shairport-sync, "pipe" output) and set
-  `AIRPLAY_PIPE` to its pipe. Play music to it along with your speakers and AirPlay keeps them in step, so
+- **Visualizer from AirPlay, no microphone**: run an AirPlay receiver (shairport-sync, "pipe" output with
+  `output_format = "S16_LE"; output_rate = 44100;`) and set `AIRPLAY_PIPE` to its pipe. Play music to it along with your speakers and AirPlay keeps them in step, so
   the tree shows the actual song. `AIRPLAY_OFFSET` (seconds) delays the lights if they run early.
 
 ## 0.5.0: New logo and a nicer game page

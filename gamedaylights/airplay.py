@@ -2,7 +2,8 @@
 
 An AirPlay receiver (shairport-sync, set to its "pipe" output) shows up on phones as another speaker, e.g.
 "Tree". Play to it together with the real speakers and AirPlay keeps them all in step; the receiver writes
-the audio (raw 16-bit stereo, 44.1 kHz) to a named pipe instead of playing it, and this reads that pipe and
+the audio (raw 16-bit stereo, 44.1 kHz: set output_format = "S16_LE" and output_rate = 44100 in its pipe
+section, as newer versions default to 32-bit 48 kHz) to a named pipe instead of playing it, and this reads that pipe and
 feeds the same visualizer as the phone mic (Engine.heard), about 30 times a second.
 
 Set AIRPLAY_PIPE to the pipe's path to turn it on. Stdlib only: a small FFT on a downsampled window.
