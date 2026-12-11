@@ -195,8 +195,9 @@ function haSpeakers(d, body) {
 
 function hueBody(d, body, intro) {
   if (!d.paired) return pairBody(d, body, 'Press the round button on top of the Hue bridge, then tap Pair (within a minute).');
-  body.innerHTML = `${intro || ''}<div class=note style="margin:8px 0">For each light: <b>Team colours</b> = team colours during the game and effects on scores. <b>Flash on scores</b> = left alone, quick flash when your team scores (if it's on).${d.type === 'hue' ? ` <b>TV backlight</b> = a strip behind the TV: left alone (or syncing with the picture), the full celebration on scores. With Hue Sync running, add your Sync Box so it can pause syncing for it.` : ''}</div><div class=lights><div class=note>Loading lights...</div></div>`;
+  body.innerHTML = `${intro || ''}${d.type === 'hue' ? `<label class=note style="display:block;margin-top:8px">Brightness (games, scores and music) <input type=range min=10 max=100 value="${Math.round((d.brightness ?? 1) * 100)}" class=bri></label>` : ''}<div class=note style="margin:8px 0">For each light: <b>Team colours</b> = team colours during the game and effects on scores. <b>Flash on scores</b> = left alone, quick flash when your team scores (if it's on).${d.type === 'hue' ? ` <b>TV backlight</b> = a strip behind the TV: left alone (or syncing with the picture), the full celebration on scores. With Hue Sync running, add your Sync Box so it can pause syncing for it.` : ''}</div><div class=lights><div class=note>Loading lights...</div></div>`;
   const box = body.querySelector('.lights');
+  const bri = body.querySelector('.bri'); if (bri) bri.onchange = (e) => update(d.id, {brightness: e.target.value / 100});
   const show = (lights) => {
     box.innerHTML = '';
     let room = null;

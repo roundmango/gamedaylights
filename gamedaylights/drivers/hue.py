@@ -38,6 +38,7 @@ class Hue(SceneDriver):
         self.gen, self.flashing, self.home = 0, False, None
         self.tv_lock = threading.Lock()
         self.party_busy, self.party_saved, self.party_ph = False, None, 0.0
+        self.top = max(1, round(100 * float(cfg.get("brightness", 1.0))))   # the brightest we set them (slider)
 
     def req(self, path, body=None):
         return _api(self.host, self.key, path, body)
@@ -117,7 +118,7 @@ class Hue(SceneDriver):
             return
         b, a = palette["hue"]
         self.put(self.team_ids, lambda i, n: dict(self.look(i, n, [b, a, b, a, b], duration),
-                                                  on={"on": True}, dimming={"brightness": 100}))
+                                                  on={"on": True}, dimming={"brightness": self.top}))
 
     def theme(self, look):
         """Between games: the theme's colours on the team lights. Not saved or put back, and on/off and
@@ -158,7 +159,7 @@ class Hue(SceneDriver):
                 self.party_saved = saved
             self.party_ph += 0.25 + 0.75 * energy
             ph, n = int(self.party_ph), len(cols)
-            bri = round(35 + 65 * min(1.0, energy * 1.4))
+            bri = max(1, round((35 + 65 * min(1.0, energy * 1.4)) * self.top / 100))
             dyn = {"duration": 1000}
 
             def team(i, k):
@@ -233,7 +234,7 @@ class Hue(SceneDriver):
         live = lambda: gen == self.gen
         end = time.time() + eff.length
         if eff.pixels == "fade":   # loss: dim slowly
-            self.put(self.team_ids, lambda i, n: {"dimming": {"brightness": 15},
+            self.put(self.team_ids, lambda i, n: {"dimming": {"brightness": max(1, round(15 * self.top / 100))},
                                                   "dynamics": {"duration": int(eff.length * 1000)}})
             return
         self._show(self.team_ids, eff, palette, live, end)
@@ -323,7 +324,7 @@ class Hue(SceneDriver):
             for k in range(times):
                 for i in before:
                     self.req(f"light/{i}", {"color": {"xy": srgb_to_xy(a if k % 2 == 0 else b)},
-                                            "dimming": {"brightness": 100}, "dynamics": {"duration": 0}})
+                                            "dimming": {"brightness": self.top}, "dynamics": {"duration": 0}})
                 time.sleep(0.5)
             for i, body in before.items():
                 self.req(f"light/{i}", body)

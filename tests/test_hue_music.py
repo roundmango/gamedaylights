@@ -63,6 +63,13 @@ class TestHueMusic(unittest.TestCase):
         wait(d)
         self.assertEqual({p for p, _ in d.puts}, {"light/f"})
 
+    def test_brightness_slider_caps_it(self):
+        d = driver()
+        d.top = 50
+        d.music([(255, 0, 0)], 1.0, flash=False)
+        wait(d)
+        self.assertEqual(dict(d.puts)["light/f"]["dimming"]["brightness"], 50)
+
     def test_not_during_a_game(self):
         d = driver()
         d.active = True
