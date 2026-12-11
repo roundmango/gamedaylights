@@ -8,6 +8,19 @@ services:
     network_mode: host
     environment:
       - PORT=8080
+      - AIRPLAY_PIPE=/data/airplay/audio   # music visualizer from AirPlay (only if the receiver below runs)
     volumes:
       - ./data:/data
+    restart: unless-stopped
+
+  # Optional: an AirPlay receiver ("Tree") for the music visualizer. See docs/music.md.
+  # Start it with:  docker compose --profile airplay up -d
+  shairport-sync:
+    profiles: [airplay]
+    image: mikebrady/shairport-sync:latest
+    container_name: shairport-sync
+    network_mode: host   # AirPlay needs mDNS, its timing ports (UDP 319-320) and port 7000
+    volumes:
+      - ./airplay/shairport-sync.conf:/etc/shairport-sync.conf:ro
+      - ./data/airplay:/pipe
     restart: unless-stopped

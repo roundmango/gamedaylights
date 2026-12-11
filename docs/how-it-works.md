@@ -200,9 +200,20 @@ teams have hand-tuned colours in `colors.py`. Pull requests that tune more teams
 
 Between games, pick one of 24 ambient themes (holiday ones for now), or shuffle them every few minutes.
 A game takes over when it starts, and the theme comes back afterwards. Themes run on addressable
-lights only; Hue and Govee lights are left alone between games.
+lights; Hue team lights can take each theme's colours too (a gradient light gets five of them, scattered
+bulb by bulb on a Festavia), and other lights are left alone between games.
 
 <br clear="right">
+
+### Music
+
+While a theme is on, music can take over: the [music visualizer](music.md). The audio comes either from an
+AirPlay receiver (shairport-sync writes the raw audio to a pipe; GamedayLights reads it) or from the
+phone's microphone (the game page analyses it in the browser and sends only levels). Either way the music
+is split into eight frequency bands, bass to treble, each scaled to its own recent range so the highs move
+as much as the bass, plus a beat from sudden jumps in the bass. Levels are smoothed (up in about 60 ms,
+down over 350 ms, and a calmer half-second version for the smooth styles) so nothing flickers. The AirPlay
+receiver also passes on the album cover, and its most striking colours become the visualizer's.
 
 ## Driving the lights
 

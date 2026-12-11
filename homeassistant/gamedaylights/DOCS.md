@@ -24,6 +24,16 @@ included in Home Assistant backups.
 The lights GamedayLights controls should not be changed by Home Assistant automations during a game:
 GamedayLights saves each light's state before the game and puts it back afterwards.
 
+## Sounds and music
+
+**Sounds** (off until you turn them on in Settings › Sounds): Sonos speakers, and speakers in Home Assistant
+(Google Cast, HomePod, Echo ...), play a goal horn or your team's own song with the lights.
+
+**Music visualizer:** between games, **Dance to music** on the game page listens through your phone's
+microphone; open the page over https for that (browsers only allow the microphone on secure pages). The
+AirPlay version needs a separate AirPlay receiver; see the
+[music guide](https://github.com/roundmango/gamedaylights/blob/main/docs/music.md).
+
 ## More
 
 See the [project page](https://github.com/roundmango/gamedaylights) and

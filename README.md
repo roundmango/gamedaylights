@@ -10,7 +10,11 @@
   <img src="docs/images/themes.gif" width="250" alt="Between-game themes">
 </p>
 
-> **New in 0.5.0:** a new logo, a restyled game page with a live scoreboard, and add it to your phone's
+> **New in 0.6.0:** your lights as a **music visualizer**: AirPlay music (colours from the album cover)
+> or your phone's microphone, eight styles, Hue lights joining in. Plus game-day **sounds** on Sonos and
+> Home Assistant speakers, Hue lights that **match your theme**, and a **TV backlight** that celebrates even
+> with a Hue Sync Box.
+> **0.5.0:** a new logo, a restyled game page with a live scoreboard, and add it to your phone's
 > home screen like an app.
 > **0.4.1:** WNBA, Eredivisie and a dozen more soccer leagues and cups; skip a game or pause
 > everything when you're away.
@@ -41,6 +45,14 @@ team-colour stripes run on your lights. Between games, pick an ambient theme.
   - Hockey: the goal lamp.
   - Basketball (NBA, WNBA): lead changes, big runs and buzzer-beaters (not every basket).
   - Baseball: runs, home runs and grand slams.
+- **Sounds (optional, off until you turn them on):** a goal horn, whistle or fanfare on Sonos speakers or
+  any speaker in Home Assistant, timed with the lights; or upload your team's own touchdown song.
+- **Hue extras:** Hue lights can take the tree theme's colours between games, and a **TV backlight** (a
+  lightstrip behind the TV) celebrates scores; with a Hue Sync Box, syncing pauses for the celebration and
+  then carries on.
+- **A music visualizer between games:** play music over AirPlay (the tree takes its colours from the album
+  cover) or let your phone's microphone listen. Smooth styles for the living room, lively ones for a party;
+  Hue lights can join in. **[Music guide →](docs/music.md)**
 - **Set per team:** the whole game for one team, just a short win celebration for another; which lights
   each team uses; and a different TV delay for teams you watch differently (antenna for one, a stream
   for another).
@@ -48,7 +60,7 @@ team-colour stripes run on your lights. Between games, pick an ambient theme.
   restart.
 - **Simple to run:** set up from your phone.
 - **Runs almost anywhere:** Docker, a Home Assistant add-on, a Windows or Mac tray app, or plain Python
-  (standard library only).
+  (standard library only; Pillow is optional, for album-cover colours and the tray icon).
 
 **[How it works →](docs/how-it-works.md)**
 

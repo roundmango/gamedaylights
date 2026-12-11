@@ -2,15 +2,34 @@
 
 Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
 
-## Unreleased
+## 0.6.0: Music visualizer, sounds, and more Hue
 
-- **Dance to music**: a button on the game page listens through your phone's microphone and turns the
-  tree into a music visualizer: a spectrum analyser with bass to treble round the tree, bars rising with the
-  music, peak dots, and a glow on each beat. Only sound levels are sent to the lights; nothing is recorded.
-  Needs the page over https (browsers only allow the microphone there) and a look picked; a game always takes over.
-- **Visualizer from AirPlay, no microphone**: run an AirPlay receiver (shairport-sync, "pipe" output with
-  `output_format = "S16_LE"; output_rate = 44100;`) and set `AIRPLAY_PIPE` to its pipe. Play music to it along with your speakers and AirPlay keeps them in step, so
-  the tree shows the actual song. `AIRPLAY_OFFSET` (seconds) delays the lights if they run early.
+- **Music visualizer** between games ([music guide](docs/music.md)):
+  - **From AirPlay:** run the free shairport-sync receiver next to GamedayLights (the compose file has it
+    as an option) and it shows up as a speaker called "Tree". Play to it along with your real speakers and
+    the tree follows the actual song, in step.
+  - **Colours from the album cover:** each song's cover sets the colours, and the game page shows what's
+    playing.
+  - **From your phone's microphone:** **Dance to music** on the game page (over https), for TV audio or
+    anything else you can hear.
+  - **Eight styles:** Glow and Colour waves (smooth), Spectrum, Level meter, Beat rings, Glitter, Rainbow
+    swirl, and Your look, dancing.
+  - **Hue lights join in:** team lights, or team lights plus the flash-on-score lights that are on. They
+    fade slowly to the music's colours, and go back to how they were when it stops.
+- **Sounds** (off by default; Settings › Sounds):
+  - Sonos speakers play a sound with each effect, over whatever's on: a goal horn, whistle, fanfare,
+    crowd and more (built in), or your own uploads.
+  - Pick sounds per team: your team's own touchdown song, for example.
+  - Speakers in Home Assistant (Google Cast, HomePod, Echo and more) work too, playing over the TV where
+    they support it.
+- **Hue:**
+  - Team lights can **match the tree's theme** between games. Each theme has a Hue look, with Festavia
+    colours scattered bulb by bulb.
+  - A **TV backlight** role for a lightstrip behind the TV: the full celebration on scores. If a
+    **Hue Sync Box** is syncing it, the box pauses syncing for the celebration and then carries on (big
+    scores and wins, or every score).
+  - A **brightness slider** caps how bright games, scores and the music make Hue lights.
+- **Football:** optional penalty-flag (yellow) and coach's-challenge (red) effects.
 
 ## 0.5.0: New logo and a nicer game page
 
