@@ -1,5 +1,6 @@
 """Web UI + JSON API (stdlib http.server). Meant for your home network only: there is no login."""
 import json
+import os
 import threading
 import time
 import uuid
@@ -165,7 +166,7 @@ class App:
             "devices": [d.status() for d in e.devices],
             "has_pixels": any(d.kind == "pixels" for d in e.devices),
             "has_hue": any(d.type == "hue" for d in e.devices), "theme_hue": cfg["theme_hue"],
-            "dancing": time.time() - e.mic["at"] < 1.5,
+            "dancing": time.time() - e.mic["at"] < 1.5, "airplay": bool(os.environ.get("AIRPLAY_PIPE")),
             "teams": cfg["teams"], "test_buttons": {l.id: l.test_buttons for l in LEAGUES.values()},
             "league_names": {l.id: l.name for l in LEAGUES.values()},
         }

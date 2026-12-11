@@ -13,7 +13,7 @@ import signal
 import sys
 import time
 
-from . import colors, discovery
+from . import airplay, colors, discovery
 from .config import Config, State
 from .engine import Engine
 from .leagues import LEAGUES
@@ -58,6 +58,7 @@ def main(argv=None):
         print(__doc__)
         sys.exit(2)
     port = int(os.environ.get("PORT") or 8080)
+    airplay.start(engine)   # AIRPLAY_PIPE set: music played to an AirPlay receiver drives the visualizer
     try:
         serve(App(cfg, state, engine), port)
     except OSError as e:

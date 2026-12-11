@@ -175,6 +175,8 @@ async function load() {
   $('thhuerow').classList.toggle('hidden', !S.has_hue);
   $('thhue').checked = !!S.theme_hue;
   $('dancenote').textContent = !S.theme ? 'Pick a look above first: that\'s what dances to the music.'
+    : S.dancing && !mic ? 'Dancing to music from AirPlay.'
+    : S.airplay && !mic ? 'AirPlay music to "Tree" (along with your speakers) and the tree becomes a music visualizer. No AirPlay? This phone\'s microphone works too.'
     : mic ? (S.dancing ? 'Dancing. Keep this page open near the speaker.' : 'Listening...')
     : 'Uses this phone\'s microphone: the tree becomes a music visualizer, bass to treble round the tree. Keep this page open near the speaker. '
       + 'Only sound levels leave the phone, and only to your lights.';

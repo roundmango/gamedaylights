@@ -40,5 +40,39 @@ class TestVisualizer(unittest.TestCase):
         self.assertGreater(kick, quiet * 3)
 
 
+class TestAirPlay(unittest.TestCase):
+    def test_fft_matches_dft(self):
+        import cmath, math
+        from gamedaylights.airplay import fft
+        x = [math.sin(i * 0.7) + 0.3 * math.cos(i * 2.1) for i in range(16)]
+        dft = [sum(x[n] * cmath.exp(-2j * math.pi * k * n / 16) for n in range(16)) for k in range(16)]
+        for a, b in zip(fft(x), dft):
+            self.assertAlmostEqual(a, b, places=9)
+
+    def test_bass_and_treble_land_in_their_bands(self):
+        import array, math
+        from gamedaylights import airplay
+        an, t, r = airplay.Analyser(), 0, None
+        for k in range(60):
+            pcm = array.array("h", [0] * (airplay.HOP * 2))
+            for i in range(airplay.HOP):
+                v = 8000 * math.sin(2 * math.pi * 60 * (t + i) / 44100) + 3000 * math.sin(2 * math.pi * 2000 * (t + i) / 44100)
+                pcm[2 * i] = pcm[2 * i + 1] = int(v)
+            t += airplay.HOP
+            an.feed(pcm)
+            r = an.analyse(k / 30)
+        bands = r[2]
+        self.assertGreater(bands[0], 0.8)
+        self.assertGreater(bands[6], 0.8)
+        self.assertLess(bands[3], 0.3)
+
+    def test_silence_is_ignored(self):
+        import array
+        from gamedaylights import airplay
+        an = airplay.Analyser()
+        an.feed(array.array("h", [0] * 8000))
+        self.assertIsNone(an.analyse(0))
+
+
 if __name__ == "__main__":
     unittest.main()
