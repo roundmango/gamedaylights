@@ -48,6 +48,60 @@ $('th_off').onclick = () => theme('off');
 async function theme(v) { await act('theme', {v}); load(); }
 $('thhue').onchange = async (e) => { await act('settings', {theme_hue: e.target.checked}); load(); };
 
+// ---- Dance to music: the phone's mic listens, and sends loudness + a beat count to the lights ----
+let mic = null;
+$('dance').onclick = () => (mic ? micStop() : micStart());
+
+async function micStart() {
+  if (!window.isSecureContext || !navigator.mediaDevices) {
+    toast('The microphone only works over https: open this page at its https address.'); return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+  } catch (e) { toast('No microphone: ' + e.message); return; }
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const an = ctx.createAnalyser();
+  an.fftSize = 1024; an.smoothingTimeConstant = 0;
+  ctx.createMediaStreamSource(stream).connect(an);
+  const freq = new Uint8Array(an.frequencyBinCount), wave = new Float32Array(an.fftSize);
+  const hz = ctx.sampleRate / an.fftSize, lo = Math.max(1, Math.round(40 / hz)), hi = Math.max(lo + 1, Math.round(160 / hz));
+  let avg = 0, lastBeat = 0, beat = 0, peak = 0.02, lastSend = 0, lock = null;
+  try { lock = await navigator.wakeLock.request('screen'); } catch (e) { /* the screen may sleep: keep it on */ }
+  const tick = () => {
+    an.getByteFrequencyData(freq);
+    let bass = 0;
+    for (let i = lo; i <= hi; i++) bass += freq[i];
+    bass /= (hi - lo + 1) * 255;
+    an.getFloatTimeDomainData(wave);
+    let rms = 0;
+    for (const v of wave) rms += v * v;
+    rms = Math.sqrt(rms / wave.length);
+    peak = Math.max(rms, peak * 0.998, 0.005);   // follows the room's volume, so quiet music still moves
+    const now = performance.now();
+    let hit = false;
+    if (bass > avg * 1.25 + 0.02 && now - lastBeat > 280) { beat++; lastBeat = now; hit = true; }   // a kick / bass hit
+    avg = avg * 0.94 + bass * 0.06;
+    if (hit || now - lastSend > 100) {
+      lastSend = now;
+      api('mic', {loud: Math.min(1, rms / peak), beat}).catch(() => {});
+    }
+  };
+  mic = {stream, ctx, lock, timer: setInterval(tick, 25)};
+  $('dance').textContent = 'Stop dancing'; $('dance').classList.add('on');
+}
+
+function micStop() {
+  if (!mic) return;
+  clearInterval(mic.timer);
+  mic.stream.getTracks().forEach((t) => t.stop());
+  mic.ctx.close();
+  if (mic.lock) mic.lock.release().catch(() => {});
+  mic = null;
+  $('dance').textContent = 'Dance to music'; $('dance').classList.remove('on');
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) micStop(); });
+
 let teamInfo = {};
 async function loadTeamInfo(keys) {
   const leagues = [...new Set(keys.map((k) => k.split(':')[0]))];
@@ -108,6 +162,10 @@ async function load() {
   }
   $('thhuerow').classList.toggle('hidden', !S.has_hue);
   $('thhue').checked = !!S.theme_hue;
+  $('dancenote').textContent = !S.theme ? 'Pick a look above first: that\'s what dances to the music.'
+    : mic ? (S.dancing ? 'Dancing. Keep this page open near the speaker.' : 'Listening...')
+    : 'Uses this phone\'s microphone: the look pulses to what it hears. Keep this page open near the speaker. '
+      + 'Only a loudness level and a beat count leave the phone, and only to your lights.';
   for (const b of document.querySelectorAll('[id^=th_]')) b.classList.remove('on');
   const el = $('th_' + (S.theme || 'off')); if (el) el.classList.add('on');
   $('thnow').textContent = S.theme ? 'On now: ' + (S.theme_now || 'waiting for the game to end') + (S.theme === 'shuffle' ? ' (shuffling)' : '')

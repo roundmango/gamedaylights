@@ -2,6 +2,13 @@
 
 Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
 
+## Unreleased
+
+- **Dance to music**: a button on the game page listens through your phone's microphone and makes the
+  look you've picked pulse to the beat (brightness follows the music, each beat sends a soft wave up the
+  tree). Only a loudness level and a beat count are sent to the lights; nothing is recorded. Needs the page
+  over https (browsers only allow the microphone there) and a look picked; a game always takes over.
+
 ## 0.5.0: New logo and a nicer game page
 
 - **New logo**: lights draped over a TV that's celebrating. Used for the browser tab, the page header,

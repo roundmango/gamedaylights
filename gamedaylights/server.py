@@ -165,6 +165,7 @@ class App:
             "devices": [d.status() for d in e.devices],
             "has_pixels": any(d.kind == "pixels" for d in e.devices),
             "has_hue": any(d.type == "hue" for d in e.devices), "theme_hue": cfg["theme_hue"],
+            "dancing": time.time() - e.mic["at"] < 1.5,
             "teams": cfg["teams"], "test_buttons": {l.id: l.test_buttons for l in LEAGUES.values()},
             "league_names": {l.id: l.name for l in LEAGUES.values()},
         }
@@ -315,6 +316,8 @@ def make_handler(app):
                     d["key"] = tok
                     cfg.save()
                 e.reload = True
+            elif p == "/api/mic":   # the game page's "Dance to music": what the phone's mic hears
+                e.heard(b.get("loud", 0), int(b.get("beat", 0)))
             elif p == "/api/teams":
                 teams = [t for t in b.get("teams", []) if isinstance(t, str) and t.split(":", 1)[0] in LEAGUES]
                 cfg.update(teams=list(dict.fromkeys(teams)))

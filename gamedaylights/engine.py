@@ -16,7 +16,7 @@ import threading
 import time
 
 from . import colors, drivers, sounds
-from .effects import THEME_HUE, THEME_LENGTH, THEMES, Show
+from .effects import THEME_HUE, THEME_LENGTH, THEMES, Show, dance
 from .leagues import LEAGUES, league_of
 from .util import log
 
@@ -39,6 +39,9 @@ class Engine:
         self.last_keepalive = 0
         self.last_frame = {}   # device id -> the frame it shows now
         self.fade = None       # {"t0", "from": {device id: frame}}: blending out of what was showing
+        # music heard by a phone's mic (the game page's "Dance to music"): loudness, last beat, last heard
+        self.mic = {"loud": 0.0, "beat": 0, "beat_at": 0.0, "at": 0.0}
+        self.mic_k = 0.0   # how far the tree is dancing: 0..1, eased in and out
 
     # ---------- devices ----------
     def load_devices(self):
@@ -101,8 +104,17 @@ class Engine:
         """The next frames blend in from what's showing now, over FADE seconds (no jump after an effect)."""
         self.fade = {"t0": time.time(), "from": dict(self.last_frame)}
 
+    def heard(self, loud, beat):
+        """A phone's mic report (about 10 a second): loudness 0..1 and its beat counter."""
+        m, now = self.mic, time.time()
+        if beat != m["beat"]:
+            m["beat"], m["beat_at"] = beat, now
+        m["loud"], m["at"] = max(0.0, min(1.0, float(loud))), now
+
     def draw(self, fn, s, length=0):
         now = time.time()
+        live = fn in THEMES and now - self.mic["at"] < 1.5   # the phone stopped (or locked): fade out
+        self.mic_k = max(0.0, min(1.0, self.mic_k + (1 if live else -1) / (FPS * 1.5)))
         fade = self.fade if self.fade and now - self.fade["t0"] < FADE else None
         if fade:
             k = (now - fade["t0"]) / FADE
@@ -113,6 +125,8 @@ class Engine:
                 continue
             try:
                 f = getattr(show, fn)(s, length) if fn != "team" else show.team(s)
+                if self.mic_k > 0 and fn in THEMES:
+                    f = dance(f, show.t, self.mic["loud"], now - self.mic["beat_at"], self.mic_k)
                 old = fade["from"].get(d.id) if fade else None
                 if old and len(old) == len(f):
                     f = [tuple(a + (b - a) * k for a, b in zip(o, n)) for o, n in zip(old, f)]

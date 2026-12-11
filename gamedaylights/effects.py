@@ -434,6 +434,24 @@ THEME_HUE = {
 THEME_LENGTH = 15   # only matters for the demo loop; themes run until changed
 
 
+def dance(frame, layout, loud, since_beat, k):
+    """A theme moving to music heard by a phone's mic. The tree's brightness follows how loud it is
+    (55% when quiet), each beat swells it to full (a quick soft rise, a slower fall: no flashing) and
+    sends a soft band of light up the tree. loud: 0..1; since_beat: seconds since the last beat;
+    k: 0 (still) .. 1 (dancing), for fading in and out."""
+    t = since_beat
+    swell = t / 0.05 if t < 0.05 else math.exp(-(t - 0.05) / 0.3)
+    level = 1 - k * (1 - min(1.0, 0.55 + 0.15 * loud + 0.3 * swell))
+    h = t / 0.8 * 1.3 - 0.15   # the band's height: bottom to past the top in 0.8 s
+    out = []
+    for i, c in enumerate(frame):
+        band = math.exp(-((layout.y[i] - h) / 0.09) ** 2) * k if t < 1 else 0.0
+        g = min(1.0, level + 0.35 * band)
+        r, gr, b, w = (tuple(c) + (0,))[:4]
+        out.append((r * g, gr * g, b * g, min(255.0, w * g + 70 * band)))
+    return out
+
+
 class Effect:
     """One named event effect.
     pixels: Show method name; length: seconds; hue: how many times Hue team lights flash accent/base;
