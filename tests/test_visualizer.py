@@ -93,3 +93,46 @@ class TestStyles(unittest.TestCase):
                     self.assertEqual(len(c), 4)
                     self.assertTrue(all(0 <= v <= 255.001 for v in c), (style, c))
             self.assertTrue(any(max(c[:3]) > 30 for c in f), style)   # it lights up with music
+
+
+class TestAlbum(unittest.TestCase):
+    def test_metadata_items(self):
+        import base64
+        from gamedaylights.airplay import parse_items
+        t = base64.b64encode("Song Name".encode()).decode()
+        buf = (b"<item><type>636f7265</type><code>6d696e6d</code><length>9</length>\n<data encoding=\"base64\">\n"
+               + t.encode() + b"</data></item>\n<item><type>73736e63</type><code>6d64656e</code><length>0</length></item>"
+               + b"<item><type>73736e63</type>")
+        items, rest = parse_items(buf)
+        self.assertEqual(items[0], ("core", "minm", b"Song Name"))
+        self.assertEqual(items[1][:2], ("ssnc", "mden"))
+        self.assertEqual(rest, b"<item><type>73736e63</type>")
+
+    def test_album_colours(self):
+        import io
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("no Pillow")
+        from gamedaylights.airplay import album_colours
+        im = Image.new("RGB", (100, 100), (10, 10, 10))   # mostly black cover, a blue block and a little orange
+        im.paste((30, 60, 200), (0, 0, 60, 60))
+        im.paste((230, 120, 20), (70, 70, 90, 90))
+        b = io.BytesIO()
+        im.save(b, "JPEG")
+        cols = album_colours(b.getvalue())
+        self.assertEqual(len(cols), 5)
+        self.assertEqual(max(range(3), key=lambda i: cols[0][i]), 2)   # blue first (biggest)
+        self.assertTrue(any(c[0] > 200 and c[2] < 100 for c in cols))   # the orange is in there
+        self.assertIsNone(album_colours(b"not an image"))
+
+    def test_band_colours_and_album_swirl(self):
+        from gamedaylights.effects import BAND_COLOURS, Bars, band_colours, visualizer
+        self.assertEqual(band_colours(None), BAND_COLOURS)
+        bc = band_colours([(255, 0, 0), (0, 0, 255)])
+        self.assertEqual(bc[0], (255, 0, 0, 0))
+        self.assertEqual(bc[-1], (0, 0, 255, 0))
+        b = Bars()
+        b.level = [0.6] * 8
+        f = visualizer(Lay(), b, 5.0, "rainbow", 1.0, {}, None, [(255, 0, 0), (0, 0, 255)])
+        self.assertTrue(all(c[1] < 1 for c in f))   # only reds, blues and blends: no green from the rainbow

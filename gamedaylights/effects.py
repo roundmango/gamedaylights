@@ -472,7 +472,7 @@ def v_spectrum(layout, bars, since_beat, now, st, base):
         y, a = layout.y[i], layout.a[i]
         u = (a * 2) % 1
         b = min(BANDS - 1, int((1 - abs(2 * u - 1)) * BANDS))
-        c = BAND_COLOURS[b]
+        c = st["cols"][b]
         h, pk = bars.level[b], bars.peak[b]
         edge = max(0.0, min(1.0, (h - y) / 0.06 + 0.5))   # a soft top to the bar
         g = glow + (1 - glow) * edge
@@ -509,9 +509,9 @@ def v_rings(layout, bars, since_beat, now, st, base):
     beat_at = round(now - since_beat, 2)   # a new beat (however many frames ago it landed)
     if since_beat < 0.3 and abs(beat_at - st.get("ring_beat", 0)) > 0.05:
         st["ring_beat"] = beat_at
-        rings.append((beat_at, BAND_COLOURS[_loudest(bars)]))
+        rings.append((beat_at, st["cols"][_loudest(bars)]))
     rings[:] = [r for r in rings if now - r[0] < 1.6]
-    bg = scale(BAND_COLOURS[_loudest(bars)], 0.06 + 0.1 * sum(bars.level) / BANDS)
+    bg = scale(st["cols"][_loudest(bars)], 0.06 + 0.1 * sum(bars.level) / BANDS)
     out = []
     for y in layout.y:
         c = list(bg)
@@ -536,9 +536,9 @@ def v_sparkle(layout, bars, since_beat, now, st, base):
     rate = n * dt * (0.3 + 5 * treble ** 1.5)   # new sparkles this frame
     for _ in range(int(rate) + (1 if random.random() < rate % 1 else 0)):
         k = random.randrange(n)
-        lv[k] = [1.0, BAND_COLOURS[random.randrange(BANDS)]]
+        lv[k] = [1.0, st["cols"][random.randrange(BANDS)]]
     bass = sum(bars.level[:2]) / 2
-    glow = scale(BAND_COLOURS[0], 0.04 + 0.25 * bass ** 2)
+    glow = scale(st["cols"][0], 0.04 + 0.25 * bass ** 2)
     out = []
     for k in range(n):
         v, c = lv[k]
@@ -555,6 +555,14 @@ def v_rainbow(layout, bars, since_beat, now, st, base):
     st["ph"] = (st.get("ph", 0.0) + dt * (0.05 + 0.6 * loud)) % 1
     kick = math.exp(-since_beat / 0.2) if since_beat < 1 else 0.0
     v = min(1.0, 0.2 + 0.6 * sum(bars.level[:2]) / 2 + 0.3 * kick)
+    if st.get("album"):   # swirl through the album's colours instead of the rainbow
+        cols = st["cols"]
+        out = []
+        for y, a in zip(layout.y, layout.a):
+            p = ((a + y * 0.5 + st["ph"]) % 1) * BANDS
+            c = mix(cols[int(p) % BANDS], cols[(int(p) + 1) % BANDS], p % 1)
+            out.append(tuple(x * v for x in c))
+        return out
     return [_hue(a + y * 0.5 + st["ph"], v) for y, a in zip(layout.y, layout.a)]
 
 
@@ -571,9 +579,24 @@ VISUALIZERS = {"spectrum": ("Spectrum", v_spectrum), "meter": ("Level meter", v_
                "sparkle": ("Glitter", v_sparkle), "rainbow": ("Rainbow swirl", v_rainbow), "theme": ("Your look, dancing", v_theme)}
 
 
-def visualizer(layout, bars, since_beat, style="spectrum", now=0.0, st=None, base=None):
+def band_colours(cols):
+    """BANDS colours spread along a few (an album's): bass gets the first, treble the last, blends between."""
+    if not cols:
+        return BAND_COLOURS
+    out = []
+    for b in range(BANDS):
+        p = b * (len(cols) - 1) / (BANDS - 1)
+        c = mix(cols[int(p)], cols[min(len(cols) - 1, int(p) + 1)], p % 1)
+        out.append(tuple(c[:3]) + (0,))
+    return out
+
+
+def visualizer(layout, bars, since_beat, style="spectrum", now=0.0, st=None, base=None, cols=None):
+    """cols: colours to use (an album cover's) instead of the spectrum's red-to-magenta."""
     fn = VISUALIZERS.get(style, VISUALIZERS["spectrum"])[1]
-    return fn(layout, bars, since_beat, now, st if st is not None else {}, base or [(0, 0, 0, 0)] * len(layout.y))
+    st = st if st is not None else {}
+    st["cols"], st["album"] = band_colours(cols), bool(cols)
+    return fn(layout, bars, since_beat, now, st, base or [(0, 0, 0, 0)] * len(layout.y))
 
 
 class Effect:

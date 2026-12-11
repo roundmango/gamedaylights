@@ -46,6 +46,7 @@ $('th_shuffle').onclick = () => theme('shuffle');
 $('th_off').onclick = () => theme('off');
 
 async function theme(v) { await act('theme', {v}); load(); }
+$('vzalbum').onchange = async (e) => { await act('settings', {viz_album: e.target.checked}); load(); };
 $('thhue').onchange = async (e) => { await act('settings', {theme_hue: e.target.checked}); load(); };
 
 // ---- Dance to music: the phone's mic listens, and sends loudness + a beat count to the lights ----
@@ -180,6 +181,18 @@ async function load() {
     }
   }
   for (const b of $('vizs').children) b.classList.toggle('on', b.id === 'vz_' + S.viz);
+  $('vzalbumrow').classList.toggle('hidden', !S.airplay);
+  $('vzalbum').checked = !!S.viz_album;
+  const np = S.now_playing;
+  $('np').classList.toggle('hidden', !np);
+  if (np) {
+    const key = np.title + '|' + np.art;
+    if ($('np').dataset.key !== key) { $('np').dataset.key = key; $('npart').src = np.art ? 'api/airplay/art?t=' + encodeURIComponent(key) : ''; }
+    $('npart').classList.toggle('hidden', !np.art);
+    $('nptitle').textContent = np.title;
+    $('npartist').textContent = [np.artist, np.album].filter(Boolean).join(' · ');
+    $('npcols').innerHTML = np.colours.map((c) => `<span class=swatch style="background:${c}"></span>`).join('');
+  }
   $('thhuerow').classList.toggle('hidden', !S.has_hue);
   $('thhue').checked = !!S.theme_hue;
   $('dancenote').textContent = !S.theme ? 'Pick a look above first: that\'s what dances to the music.'

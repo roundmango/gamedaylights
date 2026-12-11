@@ -42,7 +42,8 @@ class Engine:
         # music heard by a phone's mic (the game page's "Dance to music"): loudness, last beat, last heard
         self.mic = {"loud": 0.0, "beat": 0, "beat_at": 0.0, "at": 0.0, "bands": []}
         self.bars, self.bars_at = Bars(), 0.0
-        self.viz_state = {}   # device id -> a visualizer's own state (rings, sparkles...)
+        self.viz_state = {}
+        self.album = {}   # AirPlay: title, artist, album, art (image bytes), colours, at   # device id -> a visualizer's own state (rings, sparkles...)
         self.mic_k = 0.0   # how far the tree is dancing: 0..1, eased in and out
 
     # ---------- devices ----------
@@ -106,6 +107,31 @@ class Engine:
         """The next frames blend in from what's showing now, over FADE seconds (no jump after an effect)."""
         self.fade = {"t0": time.time(), "from": dict(self.last_frame)}
 
+    def now_playing(self, track, art=None, colours=None):
+        """AirPlay track info (and its cover, with the colours picked from it)."""
+        a = self.album   # (the cover can come before or after the title: each replaces only its own part)
+        if art is not None:
+            a.update(art=art or None, colours=colours)
+            log(f"airplay: cover, colours {colours}" if art else "airplay: no cover")
+        if track.get("title") and track.get("title") != a.get("title"):
+            log(f"airplay: {track.get('title')} - {track.get('artist')}")
+        if track.get("title"):
+            a.update(title=track["title"], artist=track.get("artist"), album=track.get("album"))
+        a["at"] = time.time()
+
+    def now_playing_status(self):
+        a = self.album
+        if not a.get("title") or time.time() - self.mic["at"] > 5:
+            return None
+        return {"title": a["title"], "artist": a.get("artist"), "album": a.get("album"), "art": bool(a.get("art")),
+                "colours": ["#%02x%02x%02x" % tuple(c[:3]) for c in a.get("colours") or []]}
+
+    def album_cols(self):
+        """The album cover's colours while its music plays (and the setting is on), else None."""
+        if self.cfg["viz_album"] and self.album.get("colours") and time.time() - self.mic["at"] < 1.5:
+            return self.album["colours"]
+        return None
+
     def heard(self, loud, beat, bands=()):
         """A phone's mic report (about 20 a second): loudness 0..1, its beat counter, band levels 0..1."""
         m, now = self.mic, time.time()
@@ -133,7 +159,8 @@ class Engine:
                 f = getattr(show, fn)(s, length) if fn != "team" else show.team(s)
                 if self.mic_k > 0 and fn in THEMES:   # the visualizer, blended in over the theme as it starts / stops
                     st = self.viz_state.setdefault(d.id, {})
-                    v = visualizer(show.t, self.bars, now - self.mic["beat_at"], self.cfg["viz"], now, st, f)
+                    v = visualizer(show.t, self.bars, now - self.mic["beat_at"], self.cfg["viz"], now, st, f,
+                                   self.album_cols())
                     k2 = self.mic_k
                     f = [tuple(x + (y - x) * k2 for x, y in zip((tuple(o) + (0,))[:4], n)) for o, n in zip(f, v)]
                 old = fade["from"].get(d.id) if fade else None
@@ -600,11 +627,12 @@ class Engine:
             self.theme.update(cur=cur, since=now, t0=now)
             self.status["theme_now"] = THEMES[cur]
             log("theme:", THEMES[cur])
-        want = cur if self.cfg["theme_hue"] else None
+        ac = self.album_cols()
+        want = (("album",) + tuple(map(tuple, ac)) if ac else cur) if self.cfg["theme_hue"] else None
         if want != self.theme.get("hue") or (want and now - self.theme.get("hue_at", 0) > 600):
             for d in self.scenes:   # every 10 min too: lights that were off at the change get it, and so on
                 if d.ok and want:
-                    self.safe(d.theme, THEME_HUE[cur])
+                    self.safe(d.theme, (list(ac), "random_pixelated", None) if ac else THEME_HUE[cur])
             self.theme.update(hue=want, hue_at=now)
         self.keepalive()
         self.take_over(scenes=False)

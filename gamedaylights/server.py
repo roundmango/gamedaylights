@@ -167,7 +167,7 @@ class App:
             "has_pixels": any(d.kind == "pixels" for d in e.devices),
             "has_hue": any(d.type == "hue" for d in e.devices), "theme_hue": cfg["theme_hue"],
             "dancing": time.time() - e.mic["at"] < 1.5, "airplay": bool(os.environ.get("AIRPLAY_PIPE")),
-            "viz": cfg["viz"], "visualizers": {k: v[0] for k, v in VISUALIZERS.items()},
+            "viz": cfg["viz"], "viz_album": cfg["viz_album"], "now_playing": e.now_playing_status(), "visualizers": {k: v[0] for k, v in VISUALIZERS.items()},
             "teams": cfg["teams"], "test_buttons": {l.id: l.test_buttons for l in LEAGUES.values()},
             "league_names": {l.id: l.name for l in LEAGUES.values()},
         }
@@ -214,6 +214,11 @@ def make_handler(app):
                     return self.reply(f.read_bytes(), ctype=CTYPES[f.suffix])
                 if p == "/api/status":
                     return self.reply(app.status())
+                if p == "/api/airplay/art":   # the AirPlay track's album cover
+                    art = app.engine.album.get("art")
+                    if not art:
+                        return self.reply({"error": "no cover"}, 404)
+                    return self.reply(art, ctype="image/png" if art[:4] == b"\x89PNG" else "image/jpeg")
                 if p.startswith("/sounds/"):   # for speakers to fetch
                     f = sounds.path_for(p[8:] if p.startswith("/sounds/custom/") else p[8:].removesuffix(".wav"))
                     if not f:
@@ -325,7 +330,7 @@ def make_handler(app):
                 cfg.update(teams=list(dict.fromkeys(teams)))
                 log("teams now:", ", ".join(cfg["teams"]) or "none")
             elif p == "/api/settings":
-                for k in ("celebrate_opp", "flags", "theme_hue", "viz", "pregame_minutes", "after_win_hours", "setup_done", "shuffle_minutes"):
+                for k in ("celebrate_opp", "flags", "theme_hue", "viz", "viz_album", "pregame_minutes", "after_win_hours", "setup_done", "shuffle_minutes"):
                     if k in b:
                         cfg[k] = b[k]
                 cfg.save()

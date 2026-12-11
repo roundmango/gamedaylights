@@ -28,7 +28,8 @@ DEFAULT_CONFIG = {
     "teams": [],            # "league:ABBR", priority order (first wins when two play at once)
     "celebrate_opp": True,  # opponent scores get the same effects in their colours
     "theme_hue": False,
-    "viz": "spectrum",      # music visualizer style: effects.VISUALIZERS     # Hue team lights take the theme's colours between games
+    "viz": "spectrum",
+    "viz_album": True,      # AirPlay music: colours from the album cover      # music visualizer style: effects.VISUALIZERS     # Hue team lights take the theme's colours between games
     "flags": False,         # football: a yellow flag effect for penalties, red for coach's challenges
     "sound": {
         "on": False,        # off until you turn it on in Settings › Sounds

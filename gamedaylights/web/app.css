@@ -87,3 +87,5 @@ h1 a.iconbtn{width:44px;height:44px;padding:0;display:flex;align-items:center;ju
 h1 a.iconbtn:hover{color:var(--text)}
 h1 a.editonly{display:none}.edit h1 a.editonly{display:flex}
 button.on small,.go small{color:#6b4a12}
+
+.nowplaying{display:flex;gap:12px;align-items:center;margin-top:10px}.nowplaying img{width:56px;height:56px;border-radius:8px;object-fit:cover}.swatch{display:inline-block;width:16px;height:16px;border-radius:50%;margin:4px 4px 0 0;border:1px solid #fff3}

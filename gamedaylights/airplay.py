@@ -6,8 +6,16 @@ the audio (raw 16-bit stereo, 44.1 kHz) to a named pipe instead of playing it, a
 feeds the same visualizer as the phone mic (Engine.heard), about 30 times a second.
 
 Set AIRPLAY_PIPE to the pipe's path to turn it on. Stdlib only: a small FFT on a downsampled window.
+
+With the receiver's metadata pipe on too (include_cover_art), the track's title / artist and album cover come
+through; the visualizer then takes its colours from the cover (needs Pillow to read the image; without it the
+usual colours are kept).
 """
 import array
+import base64
+import colorsys
+import io
+import re
 import cmath
 import math
 import os
@@ -128,8 +136,99 @@ def run(path, engine, offset=0.0):
             time.sleep(5)
 
 
+# ---- track info and album art (the receiver's metadata pipe) ----
+ITEM = re.compile(rb"<item><type>([0-9a-f]{8})</type><code>([0-9a-f]{8})</code><length>(\d+)</length>"
+                  rb"(?:\s*<data encoding=\"base64\">\s*(.*?)</data>)?\s*</item>", re.S)
+FIELDS = {"minm": "title", "asar": "artist", "asal": "album"}
+
+
+def parse_items(buf):
+    """Complete <item>s in buf: ([(type, code, data bytes)], the rest of buf)."""
+    out, end = [], 0
+    for m in ITEM.finditer(buf):
+        data = base64.b64decode(re.sub(rb"\s", b"", m.group(4))) if m.group(4) else b""
+        out.append((bytes.fromhex(m.group(1).decode()).decode("latin-1"),
+                    bytes.fromhex(m.group(2).decode()).decode("latin-1"), data))
+        end = m.end()
+    return out, buf[end:]
+
+
+def album_colours(img_bytes, n=5):
+    """The cover's n most striking colours, made vivid enough for LEDs. None without Pillow or for a bad image.
+    Small bright highlights count for a lot (a stage light on a dark cover); a cover with only one or two
+    colours gets related shades (deeper, lighter, neighbouring hues) rather than the same colour repeated."""
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+    except Exception:
+        return None
+    im.thumbnail((64, 64))
+    q = im.quantize(colors=32)
+    pal = q.getpalette()
+    picks = []
+    for count, idx in q.getcolors():
+        r, g, b = pal[idx * 3: idx * 3 + 3]
+        h, sat, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+        if v < 0.1:
+            continue   # near-black: LEDs can't show it
+        picks.append((math.sqrt(count) * (0.2 + sat) * v * v, h, sat, v))
+    picks.sort(reverse=True)
+    out = []
+    for _, h, sat, v in picks:
+        grey = sat < 0.15
+        if any((grey and g2) or (not grey and not g2 and min(abs(h - h2), 1 - abs(h - h2)) < 0.07)
+               for h2, _, g2 in out):
+            continue   # too close to one we have
+        out.append((h, sat, grey))
+        if len(out) == n:
+            break
+    if not out:
+        return None
+    vivid = lambda h, sat, grey: colorsys.hsv_to_rgb(h, 0.3 if grey else min(1.0, sat * 1.6 + 0.2), 1.0)
+    cols = [vivid(*c) for c in out]
+    base = next((c for c in out if not c[2]), out[0])
+    extra = [(base[0] - 0.03, 1.0, 0.75), (base[0], 0.35, 1.0), (base[0] + 0.04, 1.0, 1.0), (base[0] - 0.06, 1.0, 1.0)]
+    while len(cols) < n:   # shades of the main colour: deeper, a pale tint, its neighbours
+        h, sat, v = extra[len(cols) % len(extra)]
+        cols.append(tuple(x * v for x in colorsys.hsv_to_rgb(h % 1, sat, 1.0)))
+    return [tuple(int(x * 255) for x in c) for c in cols]
+
+
+def run_metadata(path, engine):
+    track = {}
+    while True:
+        try:
+            if not os.path.exists(path):
+                time.sleep(5)
+                continue
+            with open(path, "rb", buffering=0) as f:
+                buf = b""
+                while True:
+                    data = f.read(65536)
+                    if not data:
+                        break
+                    buf += data
+                    items, buf = parse_items(buf)
+                    if len(buf) > 8_000_000:
+                        buf = b""   # garbage: start over
+                    for typ, code, val in items:
+                        if typ == "core" and code in FIELDS:
+                            track[FIELDS[code]] = val.decode("utf-8", "replace")
+                        elif typ == "ssnc" and code == "mden":   # end of a track's metadata
+                            engine.now_playing(dict(track))
+                        elif typ == "ssnc" and code == "PICT":   # the cover (empty: this track has none)
+                            engine.now_playing(dict(track), art=val, colours=album_colours(val) if val else None)
+                        elif typ == "ssnc" and code == "pend":   # session over
+                            track = {}
+        except Exception as e:
+            log("airplay metadata:", e)
+            time.sleep(5)
+
+
 def start(engine):
     path = os.environ.get("AIRPLAY_PIPE")
     if path:
         offset = float(os.environ.get("AIRPLAY_OFFSET") or 0)
         threading.Thread(target=run, args=(path, engine, offset), daemon=True, name="airplay").start()
+        meta = os.environ.get("AIRPLAY_METADATA") or os.path.join(os.path.dirname(path), "metadata")
+        threading.Thread(target=run_metadata, args=(meta, engine), daemon=True, name="airplay-meta").start()
