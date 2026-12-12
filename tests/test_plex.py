@@ -309,6 +309,66 @@ class TestPoller(unittest.TestCase):
         self.assertEqual(p.cfg["plex"]["token"], "t")   # (still saved)
 
 
+class TestCredits(unittest.TestCase):
+    AVATAR = {"duration": 11826000, "Marker": [{"type": "intro", "startTimeOffset": 0},
+                                              {"type": "credits", "startTimeOffset": 300000},   # opening credits
+                                              {"type": "credits", "startTimeOffset": 11412000},
+                                              {"type": "credits", "startTimeOffset": 11658000, "final": True}]}
+
+    def test_first_closing_marker(self):
+        self.assertEqual(plex.credits_start(self.AVATAR), (11412000, "marker"))
+        self.assertEqual(plex.credits_start({"duration": 5826000, "Marker": [{"type": "credits", "startTimeOffset": 5586000,
+                                                                              "final": True}]}), (5586000, "marker"))
+
+    def test_no_marker_guesses_the_last_4_percent(self):
+        self.assertEqual(plex.credits_start({"duration": 6000000}), (5760000, "estimate"))
+        self.assertEqual(plex.credits_start({"duration": 6000000, "Marker": [{"type": "credits", "startTimeOffset": 60000}]}),
+                         (5760000, "estimate"))
+        self.assertEqual(plex.credits_start({}), (None, None))
+
+    def make(self, offset, state="playing"):
+        cfg = Config(Path(tempfile.mkdtemp()) / "c.json")
+        cfg["plex"] = {"enabled": True, "url": "http://plex:32400", "token": "t", "users": ["1"]}
+        p = plex.Plex(cfg, FakeEngine())
+        img = png(2, 2, [(30, 60, 200)] * 4)
+        mv = {"type": "movie", "title": "Big Movie", "ratingKey": "7", "duration": self.AVATAR["duration"],
+              "thumb": "/library/metadata/7/thumb/1", "User": {"id": "1"}, "Player": {"state": state}}
+        p.fetched, p.mv = [], mv
+
+        def get(path, s=None, accept=None, timeout=8):
+            p.fetched.append(path)
+            if path == "/status/sessions":
+                return json.dumps({"MediaContainer": {"Metadata": [dict(p.mv, viewOffset=p.offset)]}}).encode()
+            if path.startswith("/library/metadata/7?includeMarkers=1"):
+                return json.dumps({"MediaContainer": {"Metadata": [self.AVATAR]}}).encode()
+            return img
+        p.get, p.offset = get, offset
+        return p
+
+    def test_credits_on_paused_and_rewound(self):
+        p = self.make(5000000)
+        p.tick(1000)
+        st = p.status
+        self.assertEqual((st["credits"], st["credits_at"], st["position"], st["duration"]), (False, 11412, 5000, 11826))
+        p.offset = 11500000
+        p.tick(1003)
+        self.assertTrue(p.status["credits"])
+        p.mv["Player"] = {"state": "paused"}   # paused in the credits: still the credits
+        p.tick(1006)
+        self.assertTrue(p.status["credits"])
+        p.offset = 11000000                    # rewound
+        p.tick(1009)
+        self.assertFalse(p.status["credits"])
+        self.assertEqual(sum("includeMarkers" in f for f in p.fetched), 1)   # markers fetched once
+
+    def test_cleared_when_you_stop(self):
+        p = self.make(11500000)
+        p.tick(1000)
+        p.get = lambda path, s=None, accept=None, timeout=8: b'{"MediaContainer": {}}'
+        p.tick(1000 + plex.GRACE + 1)
+        self.assertEqual((p.status["credits"], p.status["position"]), (False, None))
+
+
 class TestEngineHandOver(unittest.TestCase):
     def test_poster_wins_over_the_theme_then_gives_it_back(self):
         d = Path(tempfile.mkdtemp())

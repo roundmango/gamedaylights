@@ -134,6 +134,28 @@ def title_of(m):
     return m.get("title", "") + (f" ({m['year']})" if m.get("year") else "")
 
 
+# ---------- end credits ----------
+CREDITS_AFTER = 0.7     # credits markers before 70 % of the runtime are opening credits
+CREDITS_GUESS = 0.04    # no closing credits marker: guess the last 4 % of the runtime
+
+
+def credits_start(meta):
+    """When a title's end credits start, in ms, from its library metadata (?includeMarkers=1):
+    (ms, "marker") for the first credits marker after 70 % of the runtime, else (duration - 4 %, "estimate");
+    (None, None) without a duration."""
+    dur = meta.get("duration") or 0
+    if not dur:
+        return None, None
+    ms = sorted(m.get("startTimeOffset", 0) for m in meta.get("Marker") or []
+                if m.get("type") == "credits" and m.get("startTimeOffset", 0) >= CREDITS_AFTER * dur)
+    if ms:
+        return ms[0], "marker"
+    return int(dur * (1 - CREDITS_GUESS)), "estimate"
+
+
+NO_CREDITS = {"credits": False, "credits_at": None, "credits_from": None, "position": None, "duration": None}
+
+
 # ---------- PNG (stdlib) ----------
 def decode_png(data):
     """8-bit, non-interlaced PNG -> (width, height, [(r, g, b)]). None for anything else."""
@@ -297,7 +319,9 @@ class Plex:
         self.cfg, self.engine = cfg, engine
         self.looks = {}         # image path -> look (a poster doesn't change while you watch)
         self.last_mine = 0.0    # when one of your sessions was last seen
-        self.status = {"state": "off", "error": "", "title": None, "colours": [], "motion": None, "others": 0}
+        self.status = dict({"state": "off", "error": "", "title": None, "colours": [], "motion": None, "others": 0},
+                           **NO_CREDITS)
+        self.credit_marks = {}  # ratingKey -> (credits start ms, "marker" | "estimate"): fetched once a title
 
     def settings(self):
         s = dict(DEFAULTS)
@@ -347,6 +371,30 @@ class Plex:
             raise ValueError("Couldn't read that poster.")
         return public_look(look)
 
+    def credits(self, m, s=None):
+        """Where you are in this session and whether its end credits are on (paused in them counts too;
+        rewinding before them turns it off again). Status fields only: the lights don't change for it."""
+        rk = str(m.get("ratingKey") or "")
+        if rk and rk not in self.credit_marks:
+            try:
+                d = json.loads(self.get(f"/library/metadata/{urllib.parse.quote(rk)}?includeMarkers=1", s))
+                meta = (d.get("MediaContainer", {}).get("Metadata") or [{}])[0]
+            except Exception as e:
+                log(f"plex: no markers for this title ({type(e).__name__})")
+                meta = {}
+            meta.setdefault("duration", m.get("duration"))
+            self.credit_marks = dict(list(self.credit_marks.items())[-20:])
+            self.credit_marks[rk] = credits_start(meta)
+        at, src = self.credit_marks.get(rk, (None, None))
+        pos, dur = m.get("viewOffset"), m.get("duration")
+        on = at is not None and pos is not None and pos >= at
+        if on != self.status.get("credits"):
+            log(f"plex: {'end credits' if on else 'not in the credits'}"
+                + (f" ({pos / 1000:.0f}s, credits at {at / 1000:.0f}s, {src})" if at is not None and pos is not None else ""))
+        return {"credits": on, "credits_at": round(at / 1000) if at is not None else None, "credits_from": src,
+                "position": round(pos / 1000) if pos is not None else None,
+                "duration": round(dur / 1000) if dur else None}
+
     def tick(self, now=None):
         now = now or time.time()
         s = self.settings()
@@ -354,6 +402,7 @@ class Plex:
         if not (s["enabled"] and s["url"] and s["token"]):
             if self.engine.poster:
                 self.engine.set_poster(None)
+            st.update(NO_CREDITS)
             st.update(state="off", title=None, colours=[], motion=None, others=0,
                       error="" if s["enabled"] is False or (s["url"] and s["token"]) else "Set the Plex address and token.")
             return
@@ -375,6 +424,7 @@ class Plex:
         for m in mine:
             look = self.look_for(m, s)
             if look:
+                st.update(self.credits(m, s))
                 look["paused"] = (m.get("Player") or {}).get("state") == "paused"   # paused: the intermission look
                 break
         if look:
@@ -393,9 +443,9 @@ class Plex:
         elif self.engine.poster and now - self.last_mine > GRACE:
             log("plex: stopped watching, back to the theme")
             self.engine.set_poster(None)
-            st.update(state="idle", title=None, colours=[], motion=None, period=None)
+            st.update(state="idle", title=None, colours=[], motion=None, period=None, **NO_CREDITS)
         elif not self.engine.poster:
-            st.update(state="idle", title=None, colours=[], motion=None, period=None)
+            st.update(state="idle", title=None, colours=[], motion=None, period=None, **NO_CREDITS)
 
     def run(self):
         while True:
