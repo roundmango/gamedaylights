@@ -53,6 +53,9 @@ team-colour stripes run on your lights. Between games, pick an ambient theme.
 - **A music visualizer between games:** play music over AirPlay (the tree takes its colours from the album
   cover) or let your phone's microphone listen. Smooth styles for the living room, lively ones for a party;
   Hue lights can join in. **[Music guide →](docs/music.md)**
+- **Matches what you're watching on Plex:** press play on a movie or show and the tree takes the colours
+  of its poster; stop and your theme comes back. Only your own Plex account counts, not friends streaming
+  from your server. **[Plex →](docs/plex.md)**
 - **Set per team:** the whole game for one team, just a short win celebration for another; which lights
   each team uses; and a different TV delay for teams you watch differently (antenna for one, a stream
   for another).

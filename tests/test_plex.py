@@ -1,0 +1,270 @@
+"""Plex: whose sessions count, reading posters (stdlib PNG), the colours and motion picked, and the hand-over
+between the poster look and the theme. No network: Plex's replies are fixtures and fakes."""
+import colorsys
+import json
+import struct
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+from gamedaylights import engine as eng
+from gamedaylights import plex
+from gamedaylights.config import Config, State
+from gamedaylights.effects import Show
+
+SESSIONS = json.loads((Path(__file__).parent / "fixtures" / "plex_sessions.json").read_text())
+
+
+def png(w, h, px, ctype=2, filters=(0, 1, 2, 3, 4), palette=None):
+    """A small PNG encoder (all five row filters, in turn) to test the decoder with."""
+    ch = {2: 3, 6: 4, 3: 1}[ctype]
+    rows = []
+    for y in range(h):
+        row = bytearray()
+        for x in range(w):
+            p = px[y * w + x]
+            row += bytes([palette.index(p)]) if ctype == 3 else bytes(p) + (b"\xff" if ctype == 6 else b"")
+        rows.append(row)
+    raw, prev = bytearray(), bytearray(w * ch)
+    for y, row in enumerate(rows):
+        f = filters[y % len(filters)]
+        out = bytearray()
+        for i, v in enumerate(row):
+            a = row[i - ch] if i >= ch else 0
+            b, c = prev[i], (prev[i - ch] if i >= ch else 0)
+            pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+            pred = [0, a, b, (a + b) // 2, a if pa <= pb and pa <= pc else b if pb <= pc else c][f]
+            out.append((v - pred) & 255)
+        raw += bytes([f]) + out
+        prev = row
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    body = chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, ctype, 0, 0, 0))
+    if ctype == 3:
+        body += chunk(b"PLTE", b"".join(bytes(p) for p in palette))
+    return b"\x89PNG\r\n\x1a\n" + body + chunk(b"IDAT", zlib.compress(bytes(raw))) + chunk(b"IEND", b"")
+
+
+def poster(regions, n=2000):
+    """Pixels: [(share, (r, g, b))]."""
+    out = []
+    for share, c in regions:
+        out += [c] * int(n * share)
+    return out
+
+
+def hsv(c):
+    return colorsys.rgb_to_hsv(*(x / 255 for x in c[:3]))
+
+
+class TestSessions(unittest.TestCase):
+    def test_owner_only_by_default(self):
+        mine = plex.own_sessions(SESSIONS, ["1"])
+        self.assertEqual([m["title"] for m in mine], ["Another Movie", "Pilot"])   # playing before paused
+        self.assertEqual(plex.others(SESSIONS, ["1"]), 2)   # the friend's movie and the owner's music track
+
+    def test_friend_is_ignored_and_can_be_allowed(self):
+        self.assertFalse(any(m["User"]["id"] == "7" for m in plex.own_sessions(SESSIONS, ["1"])))
+        self.assertEqual([m["title"] for m in plex.own_sessions(SESSIONS, ["Friend"])], ["A Friend's Movie"])
+        self.assertEqual(plex.own_sessions(SESSIONS, []), [])
+        self.assertEqual(plex.own_sessions({}, ["1"]), [])
+
+    def test_episode_uses_the_show_poster(self):
+        ep = next(m for m in SESSIONS["MediaContainer"]["Metadata"] if m["type"] == "episode")
+        self.assertEqual(plex.image_paths(ep)[0], "/library/metadata/59/thumb/2")
+        self.assertEqual(plex.image_paths(ep)[-1], "/library/metadata/59/art/2")
+        self.assertEqual(plex.title_of(ep), "Example Show S1E1")
+        mv = SESSIONS["MediaContainer"]["Metadata"][0]
+        self.assertEqual(plex.image_paths(mv), ["/library/metadata/50/thumb/111", "/library/metadata/50/art/111"])
+        self.assertEqual(plex.title_of(mv), "A Friend's Movie (2020)")
+
+
+class TestPNG(unittest.TestCase):
+    def test_every_filter_rgb_and_rgba(self):
+        w, h = 7, 10
+        px = [((x * 37 + y * 11) % 256, (x * y * 5) % 256, (255 - x * 20 - y) % 256) for y in range(h) for x in range(w)]
+        for ctype in (2, 6):
+            self.assertEqual(plex.decode_png(png(w, h, px, ctype)), (w, h, px))
+
+    def test_palette(self):
+        pal = [(10, 20, 30), (200, 0, 0), (0, 0, 255)]
+        px = [pal[(i * 7) % 3] for i in range(24)]
+        self.assertEqual(plex.decode_png(png(6, 4, px, 3, palette=pal))[2], px)
+
+    def test_not_png(self):
+        self.assertIsNone(plex.decode_png(b"\xff\xd8\xff\xe0 a jpeg"))
+
+
+class TestColours(unittest.TestCase):
+    def check_bright(self, cols):
+        self.assertLessEqual(len(cols), 5)
+        for c in cols:
+            h, s, v = hsv(c)
+            self.assertGreaterEqual(v, 0.85, c)    # lifted: nothing near-black on the tree
+            self.assertGreaterEqual(s, 0.3, c)
+
+    def test_warm_poster(self):
+        look = plex.pick_colours(poster([(0.5, (5, 5, 5)), (0.3, (180, 40, 10)), (0.2, (230, 150, 20))]))
+        self.assertEqual((look["motion"], look["period"]), ("warm", 30))
+        self.check_bright(look["cols"])
+        h = hsv(look["cols"][0])[0]
+        self.assertTrue(h < 0.06 or h > 0.95, look)   # the main colour is the red, not the black
+
+    def test_dark_blue_poster_is_slowest(self):
+        look = plex.pick_colours(poster([(0.7, (8, 12, 30)), (0.25, (20, 50, 120)), (0.05, (200, 200, 200))]))
+        self.assertEqual((look["motion"], look["period"]), ("cool", 55))
+        self.check_bright(look["cols"])
+        self.assertTrue(0.55 < hsv(look["cols"][0])[0] < 0.7)
+
+    def test_mixed_poster_keeps_its_hues(self):
+        look = plex.pick_colours(poster([(0.4, (30, 140, 60)), (0.3, (200, 30, 40)), (0.2, (240, 200, 40)),
+                                         (0.1, (128, 128, 128))]))
+        self.assertEqual((look["motion"], look["period"]), ("calm", 40))
+        self.assertEqual(len(look["cols"]), 3)
+        self.assertTrue(0.25 < hsv(look["cols"][0])[0] < 0.45)   # green covers the most
+        self.check_bright(look["cols"])
+        self.assertAlmostEqual(sum(look["weights"]), 1.0, places=2)
+
+    def test_many_hues_capped_at_five(self):
+        cols = [tuple(int(c * 255) for c in colorsys.hsv_to_rgb(i / 12, 0.9, 0.8)) for i in range(12)]
+        look = plex.pick_colours(poster([(1 / 12, c) for c in cols]))
+        self.assertLessEqual(len(look["cols"]), 5)
+
+    def test_one_hue_gets_shades(self):
+        look = plex.pick_colours(poster([(0.6, (0, 0, 0)), (0.4, (150, 20, 120))]))
+        self.assertEqual(len(look["cols"]), 3)
+        self.assertEqual(len(set(look["cols"])), 3)
+
+    def test_black_and_white_poster(self):
+        look = plex.pick_colours(poster([(0.5, (0, 0, 0)), (0.3, (120, 120, 120)), (0.2, (250, 250, 250))]))
+        self.assertEqual(look["cols"], plex.WHITES)
+
+    def test_slots_follow_the_weights(self):
+        s = plex.slots([(255, 0, 0), (0, 255, 0), (0, 0, 255)], [0.6, 0.3, 0.1])
+        self.assertEqual(len(s), 8)
+        self.assertEqual(s.count((255, 0, 0, 0)), 5)
+        self.assertEqual(s.count((0, 0, 255, 0)), 1)
+
+    def test_tree_is_smooth_and_never_dark(self):
+        """No flicker: from one frame to the next (20 a second) no bulb changes by more than a few levels,
+        and nothing goes dark."""
+        class L:   # a 120-LED spiral
+            n, y, a = 120, [i / 119 for i in range(120)], [(i * 7 / 119) % 1 for i in range(120)]
+        sh = Show(L())
+        for period in (30, 40, 55):
+            sh.poster_look = {"slots": plex.slots([(255, 40, 0), (40, 255, 0), (0, 60, 255)], [0.5, 0.3, 0.2]),
+                              "period": period}
+            prev = None
+            for t in range(0, 1200):
+                f = sh.poster(t / 20, 0)
+                self.assertTrue(all(max(c) > 150 for c in f))
+                if prev:
+                    self.assertLess(max(abs(x - y) for a, b in zip(f, prev) for x, y in zip(a, b)), 20)
+                prev = f
+
+
+class FakeEngine:
+    def __init__(self):
+        self.poster, self.status, self.sets = None, {"game": None}, []
+
+    def set_poster(self, look):
+        self.poster = look
+        self.sets.append(look and look["title"])
+
+
+class TestPoller(unittest.TestCase):
+    def make(self, sessions, enabled=True):
+        cfg = Config(Path(tempfile.mkdtemp()) / "c.json")
+        cfg["plex"] = {"enabled": enabled, "url": "http://plex:32400", "token": "t", "users": ["1"]}
+        e = FakeEngine()
+        p = plex.Plex(cfg, e)
+        img = png(4, 6, [(200, 40, 10)] * 12 + [(240, 160, 20)] * 12)
+        p.fetched = []
+
+        def get(path, s=None, accept=None, timeout=8):
+            p.fetched.append(path.split("?")[0] + ("?" + path.split("url=")[-1] if "url=" in path else ""))
+            return json.dumps(p.sessions).encode() if path == "/status/sessions" else img
+        p.get, p.sessions = get, sessions
+        return p, e
+
+    def test_owner_watching_then_stopping(self):
+        p, e = self.make(SESSIONS)
+        p.tick(1000)
+        self.assertEqual(e.poster["title"], "Another Movie (1999)")
+        self.assertEqual(p.status["state"], "matching")
+        self.assertEqual(p.status["others"], 2)
+        self.assertEqual(e.poster["motion"], "warm")
+        self.assertIsNone(e.poster["hue_fx"])
+        p.tick(1010)   # same poster: not fetched again
+        self.assertEqual(sum("transcode" in f for f in p.fetched), 1)
+        p.sessions = {"MediaContainer": {"Metadata": SESSIONS["MediaContainer"]["Metadata"][:1]}}   # only the friend
+        p.tick(1020)
+        self.assertIsNotNone(e.poster)   # (could be a blip: wait GRACE)
+        p.tick(1020 + plex.GRACE + 1)
+        self.assertIsNone(e.poster)
+        self.assertEqual(p.status["state"], "idle")
+
+    def test_friend_alone_changes_nothing(self):
+        p, e = self.make({"MediaContainer": {"Metadata": SESSIONS["MediaContainer"]["Metadata"][:1]}})
+        p.tick(1000)
+        self.assertEqual(e.sets, [])
+        self.assertFalse(any("transcode" in f for f in p.fetched))
+        self.assertEqual((p.status["state"], p.status["others"]), ("idle", 1))
+
+    def test_off(self):
+        p, e = self.make(SESSIONS, enabled=False)
+        p.tick(1000)
+        self.assertEqual(p.fetched, [])
+        self.assertEqual(p.status["state"], "off")
+
+    def test_token_never_reaches_the_browser(self):
+        p, _ = self.make(SESSIONS)
+        pub = p.cfg.public()
+        self.assertNotIn("token", pub["plex"])
+        self.assertTrue(pub["plex"]["token_set"])
+        self.assertEqual(p.cfg["plex"]["token"], "t")   # (still saved)
+
+
+class TestEngineHandOver(unittest.TestCase):
+    def test_poster_wins_over_the_theme_then_gives_it_back(self):
+        d = Path(tempfile.mkdtemp())
+        cfg, state = Config(d / "config.json"), State(d / "state.json")
+        cfg.update(theme="x_vintage", devices=[{"id": "p", "type": "preview", "leds": 30}])
+        e = eng.Engine(cfg, state)
+        e.load_devices()
+        drawn = []
+        e.frames = lambda fn, length, t0, until: (drawn.append(fn), setattr(e, "fade", None), e.draw(fn, 1.0))
+        self.assertTrue(e.theme_tick())
+        self.assertEqual(e.status["theme_now"], "Vintage bulbs")
+        look = plex.pick_colours(poster([(0.6, (30, 60, 200)), (0.4, (10, 10, 10))]))
+        look.update(key="/x", title="Blue Movie", slots=plex.slots(look["cols"], look["weights"]), hue_fx=None)
+        e.set_poster(look)
+        self.assertTrue(e.theme_tick())
+        self.assertEqual(drawn[-1], "poster")
+        self.assertEqual(e.status["theme_now"], "Matching Blue Movie")
+        f = e.last_frame["p"]
+        self.assertTrue(all(c[2] > c[0] for c in f))   # blue all over
+        e.set_poster(None)
+        self.assertTrue(e.theme_tick())
+        self.assertEqual((drawn[-1], e.status["theme_now"]), ("x_vintage", "Vintage bulbs"))
+
+    def test_poster_without_a_theme_then_lights_go_back(self):
+        d = Path(tempfile.mkdtemp())
+        cfg, state = Config(d / "config.json"), State(d / "state.json")
+        cfg.update(theme=None, devices=[{"id": "p", "type": "preview", "leds": 30}])
+        e = eng.Engine(cfg, state)
+        e.load_devices()
+        e.frames = lambda fn, length, t0, until: e.draw(fn, 1.0)
+        self.assertFalse(e.theme_tick())
+        e.set_poster({"key": "/y", "title": "T", "cols": [(255, 0, 0)], "slots": [(255, 0, 0, 0)], "motion": "glow"})
+        self.assertTrue(e.theme_tick())
+        self.assertTrue(e.pixels[0].active)
+        e.set_poster(None)
+        self.assertFalse(e.theme_tick())
+        self.assertFalse(e.pixels[0].active)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -379,6 +379,26 @@ class Show:
             out.append(tuple(int(b + (g - b) * k) for b, g in zip(base, (255, 150, 0, 200))))
         return out
 
+    # ---- a look made from a palette (Plex: the colours of the poster of what you're watching) ----
+    poster_look = None   # {"slots": colours round the tree, "period": seconds for the colours to go round once}
+
+    def poster(self, s, length):
+        """The palette blended smoothly round and up the tree, drifting slowly (once round every `period`
+        seconds, 20-60) with a soft brightness swell that rolls up the tree just as slowly. Neighbouring bulbs
+        always show nearly the same colour and nothing changes quickly: no flicker, no twinkle, no black."""
+        look = self.poster_look or {}
+        cols = look.get("slots") or [(255, 190, 120, 0)]
+        period = max(20.0, min(60.0, float(look.get("period") or 40)))
+        d, w = s / period, s / (period * 1.5)
+        out = []
+        for i in range(self.t.n):
+            y, a = self.t.y[i], self.t.a[i]
+            k = 0.88 + 0.12 * math.sin(2 * math.pi * (y * 0.5 - w))
+            c = _along(cols, a + y * 0.6 - d)   # (a whole loop round the tree: no seam where a wraps)
+            m = max(max(c), 1)   # blends keep full brightness (red into green passes yellow, not brown)
+            out.append(scale(c, k * 255 / m))
+        return out
+
     def fade(self, s, length):
         k = max(0.0, 1 - s / length)
         return [scale(self.base, k) for _ in range(self.t.n)]

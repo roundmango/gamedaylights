@@ -1,0 +1,12 @@
+{"MediaContainer": {"size": 4, "Metadata": [
+  {"type": "movie", "title": "A Friend's Movie", "year": 2020, "ratingKey": "50", "thumb": "/library/metadata/50/thumb/111",
+   "art": "/library/metadata/50/art/111", "User": {"id": "7", "title": "friend"}, "Player": {"state": "playing"}},
+  {"type": "track", "title": "Some Song", "thumb": "/library/metadata/90/thumb/1",
+   "User": {"id": "1", "title": "owner"}, "Player": {"state": "playing"}},
+  {"type": "episode", "title": "Pilot", "grandparentTitle": "Example Show", "parentIndex": 1, "index": 1,
+   "ratingKey": "61", "thumb": "/library/metadata/61/thumb/2", "parentThumb": "/library/metadata/60/thumb/2",
+   "grandparentThumb": "/library/metadata/59/thumb/2", "grandparentArt": "/library/metadata/59/art/2",
+   "User": {"id": "1", "title": "owner"}, "Player": {"state": "paused"}},
+  {"type": "movie", "title": "Another Movie", "year": 1999, "ratingKey": "70", "thumb": "/library/metadata/70/thumb/3",
+   "User": {"id": "1", "title": "owner"}, "Player": {"state": "playing"}}
+]}}

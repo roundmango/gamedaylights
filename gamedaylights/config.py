@@ -44,6 +44,9 @@ DEFAULT_CONFIG = {
     "delay": {"default": 40.0},   # per team ("nfl:CIN": 8.0) or league ("nhl": 41.0) once set, else default
     "team_settings": {},    # team key -> overrides of TEAM_DEFAULTS
     "theme": None,          # None | "shuffle" | a theme id
+    # Plex: the tree in the colours of the poster of what you're watching (plex.py). users: Plex user ids or
+    # names whose playback counts ("1" is the server owner); token: an X-Plex-Token (never sent to the browser)
+    "plex": {"enabled": False, "url": "", "token": "", "users": ["1"]},
     "shuffle_minutes": 5,
 }
 
@@ -180,6 +183,9 @@ class Config(Store):
             if "key" in d:
                 d["paired"] = bool(d.pop("key"))
             d.pop("clientkey", None)
+        px = out.get("plex") or {}
+        px["token_set"] = bool(px.pop("token", ""))
+        out["plex"] = px
         return out
 
 

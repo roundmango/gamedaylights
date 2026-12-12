@@ -25,7 +25,9 @@ from .util import log
 
 FPS = 20
 FADE = 1.5   # seconds to blend from an effect (or one theme) into whatever is shown next
+POSTER_FADE = 6   # Plex: slower cross-fades into, between and out of poster looks
 POLL_LIVE, POLL_IDLE = 3, 10   # scoreboard poll interval (s) during play / otherwise
+AMBIENT = set(THEMES) | {"poster"}   # looks shown between games (the music visualizer can dance over these)
 
 
 class Engine:
@@ -54,6 +56,12 @@ class Engine:
         except (OSError, ValueError, KeyError):
             pass   # device id -> a visualizer's own state (rings, sparkles...)
         self.mic_k = 0.0   # how far the tree is dancing: 0..1, eased in and out
+        # Plex (plex.py): the look made from the poster of what you're watching, None when you aren't.
+        # Shown instead of the theme between games; a game's lights win over it, AirPlay music dances over it.
+        self.poster = None
+
+    def set_poster(self, look):
+        self.poster = look
 
     # ---------- devices ----------
     def load_devices(self):
@@ -74,11 +82,36 @@ class Engine:
         if time.time() < self.next_start_retry:
             return
         self.next_start_retry = time.time() + 60
+        self.busy(self._retry)
+
+    def _retry(self):
         for d in self.devices:
             if not d.ok:
                 d.start()
                 if d.ok and d.kind == "pixels":
                     self.shows[d.id] = Show(d)
+
+    def busy(self, fn, *a):
+        """Run a slow call (the network: ESPN, a light that's offline) while the theme keeps drawing, so the
+        tree's realtime stream doesn't freeze for it. Without a theme on it's just a call."""
+        if not (self.theme["on"] and self.theme["cur"]):
+            return fn(*a)
+        box = {}
+
+        def run():
+            try:
+                box["r"] = fn(*a)
+            except Exception as e:
+                box["e"] = e
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        while t.is_alive():
+            if not self.frames(self.theme["cur"], THEME_LENGTH, self.theme["t0"], time.time() + 0.05):
+                break   # a phone request is waiting: stop drawing, just wait
+        t.join()
+        if "e" in box:
+            raise box["e"]
+        return box.get("r")
 
     @staticmethod
     def safe(fn, *a):
@@ -112,9 +145,21 @@ class Engine:
         for s in self.shows.values():
             s.use(pal)
 
-    def fade_out(self):
-        """The next frames blend in from what's showing now, over FADE seconds (no jump after an effect)."""
-        self.fade = {"t0": time.time(), "from": dict(self.last_frame)}
+    def fade_out(self, secs=FADE, frm=None):
+        """The next frames blend in from what's showing now (or frm), over secs (no jump after an effect)."""
+        self.fade = {"t0": time.time(), "from": dict(self.last_frame) if frm is None else frm, "len": secs}
+
+    def fade_to_black(self, secs):
+        """Dim whatever is showing down to off, smoothly (before handing the lights back)."""
+        t0, frm = time.time(), dict(self.last_frame)
+        while time.time() - t0 < secs and not self.requests:
+            tick = time.time()
+            k = (tick - t0) / secs
+            k = 1 - k * k * (3 - 2 * k)
+            for d in self.pixels:
+                if d.ok and d.active and d.id in frm:
+                    self.safe(d.frame, [tuple(x * k for x in c) for c in frm[d.id]])
+            time.sleep(max(0.0, 1 / FPS - (time.time() - tick)))
 
     def now_playing(self, track, art=None, colours=None):
         """AirPlay track info (and its cover, with the colours picked from it)."""
@@ -169,14 +214,14 @@ class Engine:
     def draw(self, fn, s, length=0):
         now = time.time()
         self._gap("draw", now)
-        live = fn in THEMES and now - self.mic["at"] < 1.5   # the phone stopped (or locked): fade out
+        live = fn in AMBIENT and now - self.mic["at"] < 1.5   # the phone stopped (or locked): fade out
         self.mic_k = max(0.0, min(1.0, self.mic_k + (1 if live else -1) / (FPS * 1.5)))
         if self.mic_k > 0:
             dt, self.bars_at = min(0.2, now - self.bars_at), now
             self.bars.step(self.mic["bands"] if live else [], dt)
-        fade = self.fade if self.fade and now - self.fade["t0"] < FADE else None
+        fade = self.fade if self.fade and now - self.fade["t0"] < self.fade.get("len", FADE) else None
         if fade:
-            k = (now - fade["t0"]) / FADE
+            k = (now - fade["t0"]) / fade.get("len", FADE)
             k = k * k * (3 - 2 * k)   # ease in and out
         for d in self.pixels:
             show = self.shows.get(d.id)
@@ -184,7 +229,7 @@ class Engine:
                 continue
             try:
                 f = getattr(show, fn)(s, length) if fn != "team" else show.team(s)
-                if self.mic_k > 0 and fn in THEMES:   # the visualizer, blended in over the theme as it starts / stops
+                if self.mic_k > 0 and fn in AMBIENT:   # the visualizer, blended in over the theme as it starts / stops
                     st = self.viz_state.setdefault(d.id, {})
                     v = visualizer(show.t, self.bars, now - self.mic["beat_at"], self.cfg["viz"], now, st, f,
                                    self.album_cols())
@@ -456,7 +501,7 @@ class Engine:
             if now >= next_poll:
                 in_play = game_id and self.status["game"] and self.status["game"]["state"] == "in"
                 next_poll = now + (POLL_LIVE if in_play else POLL_IDLE)
-                games = self.scoreboard()
+                games = self.busy(self.scoreboard)
                 ahead = sorted((x for x in games if x["state"] in ("pre", "in")), key=lambda x: (x["start"], x["rank"]))
                 self.status["next_game"] = ahead[0] if ahead else None
                 g = self.pick(games, now, game_id)
@@ -636,24 +681,37 @@ class Engine:
     def theme_tick(self):
         """Outside games: keep the chosen theme running on the pixel devices. False when no theme is on."""
         th = self.cfg["theme"]
-        if not th or not self.shows or self.paused():
+        pl = self.poster   # Plex: what you're watching wins over the theme while it plays
+        if not (th or pl) or not self.shows or self.paused():
+            if self.theme["on"] and self.theme["cur"] == "poster" and not self.paused():
+                self.fade_to_black(POSTER_FADE)   # stopped watching, no theme to go back to: dim out slowly
             if self.theme["on"]:
                 self.release()
             return False
         now = time.time()
-        if not self.theme["on"]:
+        fresh = not self.theme["on"]
+        if fresh:
             self.take_over(scenes=False)
             self.theme.update(on=True, cur=None, since=0, hue=None)
             self.keepalive(force=True)
-        cur = th if th in THEMES else self.theme["cur"]
-        if th == "shuffle" and (cur is None or now - self.theme["since"] > self.cfg["shuffle_minutes"] * 60):
-            cur = random.choice([k for k in THEMES if k != self.theme["cur"]])
-        if cur != self.theme["cur"]:
+        if pl:
+            cur = "poster"
+            for sh in self.shows.values():
+                sh.poster_look = pl
+        else:
+            cur = th if th in THEMES else (self.theme["cur"] if self.theme["cur"] in THEMES else None)
+            if th == "shuffle" and (cur is None or now - self.theme["since"] > self.cfg["shuffle_minutes"] * 60):
+                cur = random.choice([k for k in THEMES if k != self.theme["cur"]])
+        pkey = pl["key"] if pl else None
+        if cur != self.theme["cur"] or pkey != self.theme.get("poster"):
+            slow = POSTER_FADE if "poster" in (cur, self.theme["cur"]) else FADE
             if self.theme["cur"]:
-                self.fade_out()   # shuffle: blend into the next theme
-            self.theme.update(cur=cur, since=now, t0=now)
-            self.status["theme_now"] = THEMES[cur]
-            log("theme:", THEMES[cur])
+                self.fade_out(slow)   # shuffle, or into / out of the poster's colours: blend into the next look
+            elif fresh and cur == "poster":   # the lights were off (no theme): come up from dark
+                self.fade_out(slow, {d.id: [(0, 0, 0, 0)] * d.n for d in self.pixels if d.ok})
+            self.theme.update(cur=cur, since=now, t0=now, poster=pkey)
+            self.status["theme_now"] = f"Matching {pl['title']}" if pl else THEMES[cur]
+            log("theme:", self.status["theme_now"])
         ac = self.album_cols()
         mh = self.cfg["music_hue"]
         if mh in ("team", "all") and now - self.mic["at"] < 1.5:   # the music's party: Hue joins in, slowly
@@ -667,13 +725,16 @@ class Engine:
                 if d.ok:
                     self.safe(d.music_end)   # (then the theme goes back on, below, if the team lights follow it)
             self.theme.update(party=False, hue=None)
-        want = (("album",) + tuple(map(tuple, ac)) if ac else cur) if self.cfg["theme_hue"] else None
+        look = (pl["cols"], "interpolated_palette", pl.get("hue_fx")) if pl else THEME_HUE[cur]
+        want = (("album",) + tuple(map(tuple, ac)) if ac else ("poster", pkey) if pl else cur) if self.cfg["theme_hue"] else None
         if self.theme.get("party"):
             want = self.theme.get("hue")   # the party has the team lights: don't put the theme over it
         if want != self.theme.get("hue") or (want and now - self.theme.get("hue_at", 0) > 600):
-            for d in self.scenes:   # every 10 min too: lights that were off at the change get it, and so on
-                if d.ok and want:
-                    self.safe(d.theme, (list(ac), "random_pixelated", None) if ac else THEME_HUE[cur])
+            def hue_look():   # every 10 min too: lights that were off at the change get it, and so on
+                for d in self.scenes:
+                    if d.ok and want:
+                        self.safe(d.theme, (list(ac), "random_pixelated", None) if ac else look)
+            self.busy(hue_look)
             self.theme.update(hue=want, hue_at=now)
         self.keepalive()
         self.take_over(scenes=False)

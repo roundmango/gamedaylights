@@ -2,6 +2,15 @@
 
 Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
 
+## Unreleased
+
+- **Plex: match what you're watching.** While you play a movie or show on your Plex server, the tree takes
+  the colours of its poster (an episode uses its show's poster), blended into each other and drifting
+  slowly round the tree (a little quicker for warm posters, slower for cool or dark ones; never flickering),
+  with slow cross-fades in and out. Hue lights that follow the theme follow the poster too. Stop (or after
+  30 s with nothing playing) and the theme comes back. Only the server owner's playback counts unless you add other users. Set it up under Settings › More.
+  ([Plex guide](docs/plex.md))
+
 ## 0.6.0: Music visualizer, sounds, and more Hue
 
 - **Music visualizer** between games ([music guide](docs/music.md)):

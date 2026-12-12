@@ -370,6 +370,7 @@ async function summary() {
   ].join('<br>');
   $('pregame').value = cfg.pregame_minutes;
   renderSound();
+  renderPlex();
 }
 // ---------- sounds ----------
 let snd = null;
@@ -467,3 +468,32 @@ function haBody(d, body) {
     await loadConfig(); renderDevices();
   };
 }
+
+// ---------- Plex ----------
+function plexStatus(p) {
+  const sw = (p.colours || []).map((c) => `<span class=swatch style="background:${c}"></span>`).join('');
+  let msg;
+  if (p.error) msg = esc(p.error);
+  else if (!p.enabled) msg = 'Off.';
+  else if (p.state === 'matching') msg = `Now matching: <b>${esc(p.title)}</b> (${esc(p.motion)}, round the tree every ${esc(p.period)} s) ${sw}${p.waiting ? '<br>A game is on: its lights win until it ends.' : ''}`;
+  else msg = 'On. Waiting for you to press play' + (p.others ? ` (ignoring ${p.others} other stream${p.others > 1 ? 's' : ''})` : '') + '.';
+  $('plexstatus').innerHTML = msg;
+}
+async function renderPlex() {
+  const p = cfg.plex || {};
+  $('plexon').checked = !!p.enabled;
+  $('plexurl').value = p.url || '';
+  $('plextoken').value = '';
+  $('plextoken').placeholder = p.token_set ? 'Saved (type a new one to change it)' : 'Paste your X-Plex-Token';
+  $('plexusers').value = (p.users || ['1']).join(', ');
+  try { plexStatus((await api('status')).plex); } catch (e) {}
+}
+async function savePlex(fields) {
+  try { plexStatus(await api('plex', fields)); await loadConfig(); renderPlex(); toast('Saved'); }
+  catch (e) { toast(e.message); }
+}
+$('plexon').onchange = (e) => savePlex({enabled: e.target.checked});
+$('plexurl').onchange = (e) => savePlex({url: e.target.value});
+$('plextoken').onchange = (e) => { if (e.target.value.trim()) savePlex({token: e.target.value.trim()}); };
+$('plexusers').onchange = (e) => savePlex({users: e.target.value});
+setInterval(() => { if (!$('step-done').classList.contains('hidden')) api('status').then((s) => plexStatus(s.plex)).catch(() => {}); }, 10000);

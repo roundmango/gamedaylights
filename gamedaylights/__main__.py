@@ -60,7 +60,9 @@ def main(argv=None):
     port = int(os.environ.get("PORT") or 8080)
     airplay.start(engine)   # AIRPLAY_PIPE set: music played to an AirPlay receiver drives the visualizer
     try:
-        serve(App(cfg, state, engine), port)
+        app = App(cfg, state, engine)
+        serve(app, port)
+        app.plex.start()   # Plex: poster colours while you watch (does nothing until it's set up and on)
     except OSError as e:
         sys.exit(f"can't start the web page on port {port}: {e}")
     # docker stop / Home Assistant stopping the add-on / Ctrl-C: give every light back before exiting

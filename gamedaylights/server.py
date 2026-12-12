@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, colors, discovery, sounds
+from . import __version__, colors, discovery, plex, sounds
 from .config import DELAY_PRESETS
 from .drivers import PAIRERS, TYPES
 from .drivers import homeassistant as ha_drv
@@ -33,6 +33,7 @@ class App:
 
     def __init__(self, cfg, state, engine):
         self.cfg, self.state, self.engine = cfg, state, engine
+        self.plex = plex.Plex(cfg, engine)   # (its poller is started by `serve`, not here)
         threading.Thread(target=self._sounds, daemon=True).start()
         self.pairing = {}   # device id -> {"state": "waiting"|"paired"|"error"|"timeout", "msg", "until"}
         self.scan = {"running": False, "found": [], "at": 0}
@@ -168,9 +169,39 @@ class App:
             "has_hue": any(d.type == "hue" for d in e.devices), "theme_hue": cfg["theme_hue"],
             "dancing": time.time() - e.mic["at"] < 1.5, "airplay": bool(os.environ.get("AIRPLAY_PIPE")) and os.path.exists(os.environ["AIRPLAY_PIPE"]),
             "timing": {k: g.get("report") for k, g in e.gaps.items()}, "viz": cfg["viz"], "viz_album": cfg["viz_album"], "music_hue": cfg["music_hue"], "now_playing": e.now_playing_status(), "visualizers": {k: v[0] for k, v in VISUALIZERS.items()},
+            "plex": self.plex_status(),
             "teams": cfg["teams"], "test_buttons": {l.id: l.test_buttons for l in LEAGUES.values()},
             "league_names": {l.id: l.name for l in LEAGUES.values()},
         }
+
+    def plex_status(self):
+        s = self.plex.settings()
+        return dict(self.plex.status, enabled=bool(s["enabled"]), url=s["url"], token_set=bool(s["token"]),
+                    users=s["users"], waiting=bool(self.engine.poster and self.engine.status["game"]))
+
+    def plex_settings(self, b):
+        """enabled, url, token (set it; "" leaves it, clear_token removes it), users (list or "1, name")."""
+        with self.cfg.lock:
+            s = self.plex.settings()
+            if "enabled" in b:
+                s["enabled"] = bool(b["enabled"])
+            if "url" in b:
+                u = str(b["url"] or "").strip().rstrip("/")
+                if u and "://" not in u:
+                    u = "http://" + u
+                s["url"] = u
+            if b.get("token"):
+                s["token"] = str(b["token"]).strip()
+            if b.get("clear_token"):
+                s["token"] = ""
+            if "users" in b:
+                us = b["users"] if isinstance(b["users"], list) else str(b["users"] or "").split(",")
+                s["users"] = [str(x).strip() for x in us if str(x).strip()] or ["1"]
+            self.cfg["plex"] = s
+            self.cfg.save()
+        self.plex.last_mine = 0
+        threading.Thread(target=self.plex.tick, daemon=True).start()   # check now, not in up to 10 s
+        return self.plex_status()
 
     def teams(self, league):
         lg = LEAGUES[league]
@@ -336,6 +367,10 @@ def make_handler(app):
                 cfg.save()
                 if b.get("delay_preset") in DELAY_PRESETS:
                     cfg.apply_preset(b["delay_preset"])
+            elif p == "/api/plex":   # settings; the reply has the status, never the token
+                return app.plex_settings(b)
+            elif p == "/api/plex/preview":   # {"rating_key": "123"}: a library item's colours, lights untouched
+                return app.plex.preview(b.get("rating_key"))
             elif p == "/api/delay":
                 cfg.set_delay(b.get("key") or b.get("league") or "default", b["v"])
             elif p == "/api/team":   # per-team settings: mode, devices, watch, win

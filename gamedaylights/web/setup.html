@@ -73,6 +73,20 @@
       </details>
     </div>
   </div>
+  <div class=card id=plexcard>
+    <h2>Plex: match what you're watching</h2>
+    <div class=note>When you play a movie or show on your Plex server, the tree (and the Hue lights, if they follow the theme) takes the colours of its poster. Stop watching and your theme comes back. Friends streaming from your server don't count. Games still win.</div>
+    <label class=check><input type=checkbox id=plexon> Match what I'm watching</label>
+    <label class=note style="display:block;margin-top:8px">Plex server address
+      <input type=text id=plexurl placeholder="http://192.168.1.20:32400" style="width:100%;margin-top:4px"></label>
+    <label class=note style="display:block;margin-top:8px">Plex token (<a href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target=_blank rel=noopener>how to find it</a>)
+      <input type=password id=plextoken autocomplete=off style="width:100%;margin-top:4px"></label>
+    <details style="margin-top:8px"><summary class=note>Who counts as you</summary>
+      <label class=note style="display:block;margin-top:8px">Plex user ids or names, comma-separated (1 is the server's owner)
+        <input type=text id=plexusers style="width:100%;margin-top:4px"></label>
+    </details>
+    <div class=note id=plexstatus style="margin-top:8px"></div>
+  </div>
   <div class=row><button class=ghost data-next=2>Back</button><button class=go id=finish>Go to the game page</button></div>
 </section>
 <div class="row editonly"><a class="button go" href="./" id=donebtn>Done</a></div>
