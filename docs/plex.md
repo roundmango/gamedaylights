@@ -28,8 +28,9 @@ when several TVs share a name like "Apple TV".
 
 - Checks what's playing every 10 seconds (every 3 while you're watching). Movies and episodes count
   (music doesn't).
-- **Paused: intermission.** While you're paused, the poster colours wind slowly up the tree as a soft
-  ribbon (one turn about every 8 seconds, blended edges) with a warm glow at the top. Press play and it
+- **Paused: intermission.** While you're paused, a bright warm gold ribbon winds up the tree (soft edges,
+  one turn about every 5 seconds) over the poster colours turned right down, with a strong warm glow at
+  the top. Press play and it
   dissolves back into the drift. Both changes cross-fade over about 3 seconds. Hue lights stay as they are.
 - Takes the poster (for an episode, the show's poster; if there's none, the background art) at a small
   size from Plex, as a PNG, so no image library is needed.

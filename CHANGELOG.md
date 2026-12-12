@@ -8,8 +8,8 @@ Downloads and Docker tags for each version are on the [releases page](https://gi
   the colours of its poster (an episode uses its show's poster), blended into each other and drifting
   slowly round the tree (a little quicker for warm posters, slower for cool or dark ones; never flickering),
   with slow cross-fades in and out. Hue lights that follow the theme follow the poster too. Stop (or after
-  30 s with nothing playing) and the theme comes back. Paused shows an **intermission**: the poster colours winding slowly up
-  the tree as a soft ribbon, with a warm glow at the top. Only the server owner's playback counts unless you add other users. Set it up under Settings › More.
+  30 s with nothing playing) and the theme comes back. Paused shows an **intermission**: a bright warm gold ribbon winding up
+  the tree over the poster colours turned down low, with a warm glow at the top. Only the server owner's playback counts unless you add other users. Set it up under Settings › More.
   ([Plex guide](docs/plex.md))
 
 ## 0.6.0: Music visualizer, sounds, and more Hue

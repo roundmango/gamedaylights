@@ -16,8 +16,8 @@ small PNG, decoded here (stdlib zlib, no Pillow), and turned into a few colours 
     mostly red / orange / yellow goes round in 30 s, mostly blue / teal / violet or a dark poster in 55 s,
     anything else in 40 s. No flicker, no twinkle, no black gaps.
 
-Paused still counts as watching: the tree shows "intermission" (the poster colours winding slowly up the
-tree as a soft ribbon) until you play again. When nothing of yours has played for GRACE seconds the look ends and the
+Paused still counts as watching: the tree shows "intermission" (a warm gold ribbon winding up the tree
+over the poster colours turned down low) until you play again. When nothing of yours has played for GRACE seconds the look ends and the
 engine goes back to the theme that was set (or lets the lights go if none was).
 """
 import colorsys

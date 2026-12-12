@@ -204,21 +204,24 @@ class TestColours(unittest.TestCase):
         prev = None
         for t in range(0, 400):
             f = sh.intermission(t / 20, 0)
-            self.assertTrue(all(max(c) > 40 for c in f))   # the dim wash between the ribbon: never black
+            self.assertTrue(all(max(c) > 15 for c in f))   # the low wash between the ribbon: never black
             if prev:
                 self.assertLess(max(abs(x - y) for a, b in zip(f, prev) for x, y in zip(a, b)), 20)
             prev = f
-        top = [c for c, y in zip(f, L.y) if y > 0.97]
-        self.assertTrue(all(c[3] > 60 for c in top))   # warm white glow at the top
+        top = [c for c, y in zip(f, L.y) if y > 0.93]
+        self.assertTrue(all(c[3] > 200 for c in top))   # strong warm glow at the top
+        low = [c for c, y in zip(f, L.y) if y < 0.75]
+        self.assertGreater(max(c[3] for c in low), 180)   # the gold ribbon (white LEDs on) ...
+        self.assertLess(min(sum(c) for c in low), 60)    # ... over the poster colours turned right down
 
-    def test_ribbon_rises_one_turn_in_8_s(self):
+    def test_ribbon_rises_one_turn_in_5_s(self):
         class L:
             n, y, a = 60, [i / 59 for i in range(60)], [(i * 5 / 59) % 1 for i in range(60)]
         sh = Show(L())
         sh.poster_look = {"slots": plex.slots([(0, 60, 255)], [1.0])}
         r = lambda f: [tuple(round(x, 3) for x in c) for c in f]
-        self.assertEqual(r(sh.intermission(3.0, 0)), r(sh.intermission(11.0, 0)))
-        self.assertNotEqual(r(sh.intermission(3.0, 0)), r(sh.intermission(7.0, 0)))
+        self.assertEqual(r(sh.intermission(3.0, 0)), r(sh.intermission(8.0, 0)))
+        self.assertNotEqual(r(sh.intermission(3.0, 0)), r(sh.intermission(5.5, 0)))
 
 
 class FakeEngine:
