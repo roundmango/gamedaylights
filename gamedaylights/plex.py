@@ -16,7 +16,8 @@ small PNG, decoded here (stdlib zlib, no Pillow), and turned into a few colours 
     mostly red / orange / yellow goes round in 30 s, mostly blue / teal / violet or a dark poster in 55 s,
     anything else in 40 s. No flicker, no twinkle, no black gaps.
 
-Paused still counts as watching. When nothing of yours has played for GRACE seconds the look ends and the
+Paused still counts as watching: the tree shows "intermission" (the poster colours winding slowly up the
+tree as a soft ribbon) until you play again. When nothing of yours has played for GRACE seconds the look ends and the
 engine goes back to the theme that was set (or lets the lights go if none was).
 """
 import colorsys
@@ -32,6 +33,7 @@ import zlib
 from .util import log
 
 POLL = 10      # seconds between /status/sessions checks
+POLL_WATCHING = 3   # ... while you're watching, so pausing and playing again show quickly
 GRACE = 30     # seconds without your own session before the poster look ends
 VIDEO = ("movie", "episode")
 DEFAULTS = {"enabled": False, "url": "", "token": "", "users": ["1"]}   # "1": the Plex server's owner
@@ -318,21 +320,27 @@ class Plex:
         for m in mine:
             look = self.look_for(m, s)
             if look:
+                look["paused"] = (m.get("Player") or {}).get("state") == "paused"   # paused: the intermission look
                 break
         if look:
             self.last_mine = now
-            if (self.engine.poster or {}).get("key") != look["key"]:
-                log(f"plex: matching {look['title']}: {look['motion']}, colours {look['cols']}")
+            was = self.engine.poster or {}
+            if was.get("key") != look["key"]:
+                log(f"plex: matching {look['title']}: {look['motion']}, colours {look['cols']}"
+                    + (" (paused)" if look["paused"] else ""))
+            elif was.get("paused") != look["paused"]:
+                log(f"plex: {'paused' if look['paused'] else 'resumed'} {look['title']}")
             self.engine.set_poster(look)
-            st.update(state="matching", **{k: v for k, v in public_look(look).items() if k in ("title", "colours", "motion")})
+            st.update(state="paused" if look["paused"] else "matching",
+                      **{k: v for k, v in public_look(look).items() if k in ("title", "colours", "motion", "period")})
         elif mine:   # yours, but no image could be read: keep whatever is on
             self.last_mine = now
         elif self.engine.poster and now - self.last_mine > GRACE:
             log("plex: stopped watching, back to the theme")
             self.engine.set_poster(None)
-            st.update(state="idle", title=None, colours=[], motion=None)
+            st.update(state="idle", title=None, colours=[], motion=None, period=None)
         elif not self.engine.poster:
-            st.update(state="idle", title=None, colours=[], motion=None)
+            st.update(state="idle", title=None, colours=[], motion=None, period=None)
 
     def run(self):
         while True:
@@ -340,7 +348,7 @@ class Plex:
                 self.tick()
             except Exception as e:
                 log("plex error:", type(e).__name__, e)
-            time.sleep(POLL)
+            time.sleep(POLL_WATCHING if self.engine.poster else POLL)
 
     def start(self):
         threading.Thread(target=self.run, daemon=True, name="plex").start()

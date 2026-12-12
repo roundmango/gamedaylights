@@ -165,6 +165,31 @@ class TestColours(unittest.TestCase):
                 prev = f
 
 
+    def test_intermission_is_smooth_and_never_dark(self):
+        class L:
+            n, y, a = 120, [i / 119 for i in range(120)], [(i * 7 / 119) % 1 for i in range(120)]
+        sh = Show(L())
+        sh.poster_look = {"slots": plex.slots([(242, 0, 5), (255, 56, 0), (0, 60, 255)], [0.6, 0.2, 0.2])}
+        prev = None
+        for t in range(0, 400):
+            f = sh.intermission(t / 20, 0)
+            self.assertTrue(all(max(c) > 40 for c in f))   # the dim wash between the ribbon: never black
+            if prev:
+                self.assertLess(max(abs(x - y) for a, b in zip(f, prev) for x, y in zip(a, b)), 20)
+            prev = f
+        top = [c for c, y in zip(f, L.y) if y > 0.97]
+        self.assertTrue(all(c[3] > 60 for c in top))   # warm white glow at the top
+
+    def test_ribbon_rises_one_turn_in_8_s(self):
+        class L:
+            n, y, a = 60, [i / 59 for i in range(60)], [(i * 5 / 59) % 1 for i in range(60)]
+        sh = Show(L())
+        sh.poster_look = {"slots": plex.slots([(0, 60, 255)], [1.0])}
+        r = lambda f: [tuple(round(x, 3) for x in c) for c in f]
+        self.assertEqual(r(sh.intermission(3.0, 0)), r(sh.intermission(11.0, 0)))
+        self.assertNotEqual(r(sh.intermission(3.0, 0)), r(sh.intermission(7.0, 0)))
+
+
 class FakeEngine:
     def __init__(self):
         self.poster, self.status, self.sets = None, {"game": None}, []
@@ -206,6 +231,17 @@ class TestPoller(unittest.TestCase):
         self.assertIsNone(e.poster)
         self.assertEqual(p.status["state"], "idle")
 
+    def test_paused_then_resumed(self):
+        ep = next(m for m in SESSIONS["MediaContainer"]["Metadata"] if m["type"] == "episode")   # paused
+        p, e = self.make({"MediaContainer": {"Metadata": [ep]}})
+        p.tick(1000)
+        self.assertTrue(e.poster["paused"])
+        self.assertEqual(p.status["state"], "paused")
+        p.sessions = {"MediaContainer": {"Metadata": [dict(ep, Player={"state": "playing"})]}}
+        p.tick(1003)
+        self.assertFalse(e.poster["paused"])
+        self.assertEqual(p.status["state"], "matching")
+
     def test_friend_alone_changes_nothing(self):
         p, e = self.make({"MediaContainer": {"Metadata": SESSIONS["MediaContainer"]["Metadata"][:1]}})
         p.tick(1000)
@@ -246,8 +282,19 @@ class TestEngineHandOver(unittest.TestCase):
         self.assertEqual(e.status["theme_now"], "Matching Blue Movie")
         f = e.last_frame["p"]
         self.assertTrue(all(c[2] > c[0] for c in f))   # blue all over
+        hue_before = e.theme.get("hue")
+        e.set_poster(dict(look, paused=True))   # paused: intermission, a 3 s cross-fade, Hue left alone
+        self.assertTrue(e.theme_tick())
+        self.assertEqual((drawn[-1], e.status["theme_now"]), ("intermission", "Intermission: Blue Movie"))
+        self.assertEqual(e.theme.get("hue"), hue_before)
+        e.fade = None
+        e.set_poster(dict(look, paused=False))
+        e.frames = lambda fn, length, t0, until: drawn.append(fn)
+        self.assertTrue(e.theme_tick())
+        self.assertEqual((drawn[-1], e.fade["len"]), ("poster", eng.PAUSE_FADE))
         e.set_poster(None)
         self.assertTrue(e.theme_tick())
+        self.assertEqual(e.fade["len"], eng.POSTER_FADE)
         self.assertEqual((drawn[-1], e.status["theme_now"]), ("x_vintage", "Vintage bulbs"))
 
     def test_poster_without_a_theme_then_lights_go_back(self):

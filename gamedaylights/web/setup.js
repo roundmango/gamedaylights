@@ -475,6 +475,7 @@ function plexStatus(p) {
   let msg;
   if (p.error) msg = esc(p.error);
   else if (!p.enabled) msg = 'Off.';
+  else if (p.state === 'paused') msg = `Paused: <b>${esc(p.title)}</b>. Intermission on the tree until you play again. ${sw}`;
   else if (p.state === 'matching') msg = `Now matching: <b>${esc(p.title)}</b> (${esc(p.motion)}, round the tree every ${esc(p.period)} s) ${sw}${p.waiting ? '<br>A game is on: its lights win until it ends.' : ''}`;
   else msg = 'On. Waiting for you to press play' + (p.others ? ` (ignoring ${p.others} other stream${p.others > 1 ? 's' : ''})` : '') + '.';
   $('plexstatus').innerHTML = msg;

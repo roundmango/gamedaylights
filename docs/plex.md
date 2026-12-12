@@ -20,7 +20,11 @@ change your lights. Add other Plex users by id or name under **Who counts as you
 
 ## What it does
 
-- Checks what's playing every 10 seconds. Movies and episodes count (music doesn't); paused still counts.
+- Checks what's playing every 10 seconds (every 3 while you're watching). Movies and episodes count
+  (music doesn't).
+- **Paused: intermission.** While you're paused, the poster colours wind slowly up the tree as a soft
+  ribbon (one turn about every 8 seconds, blended edges) with a warm glow at the top. Press play and it
+  dissolves back into the drift. Both changes cross-fade over about 3 seconds. Hue lights stay as they are.
 - Takes the poster (for an episode, the show's poster; if there's none, the background art) at a small
   size from Plex, as a PNG, so no image library is needed.
 - Picks up to five colours: near-black, grey and white are left out, the poster's main hues are kept (the

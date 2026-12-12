@@ -26,8 +26,10 @@ from .util import log
 FPS = 20
 FADE = 1.5   # seconds to blend from an effect (or one theme) into whatever is shown next
 POSTER_FADE = 6   # Plex: slower cross-fades into, between and out of poster looks
+PAUSE_FADE = 3    # Plex: between the drift and the intermission (paused) look
+POSTER_LOOKS = ("poster", "intermission")
 POLL_LIVE, POLL_IDLE = 3, 10   # scoreboard poll interval (s) during play / otherwise
-AMBIENT = set(THEMES) | {"poster"}   # looks shown between games (the music visualizer can dance over these)
+AMBIENT = set(THEMES) | set(POSTER_LOOKS)   # looks shown between games (the music visualizer can dance over these)
 
 
 class Engine:
@@ -683,7 +685,7 @@ class Engine:
         th = self.cfg["theme"]
         pl = self.poster   # Plex: what you're watching wins over the theme while it plays
         if not (th or pl) or not self.shows or self.paused():
-            if self.theme["on"] and self.theme["cur"] == "poster" and not self.paused():
+            if self.theme["on"] and self.theme["cur"] in POSTER_LOOKS and not self.paused():
                 self.fade_to_black(POSTER_FADE)   # stopped watching, no theme to go back to: dim out slowly
             if self.theme["on"]:
                 self.release()
@@ -695,7 +697,7 @@ class Engine:
             self.theme.update(on=True, cur=None, since=0, hue=None)
             self.keepalive(force=True)
         if pl:
-            cur = "poster"
+            cur = "intermission" if pl.get("paused") else "poster"
             for sh in self.shows.values():
                 sh.poster_look = pl
         else:
@@ -704,13 +706,19 @@ class Engine:
                 cur = random.choice([k for k in THEMES if k != self.theme["cur"]])
         pkey = pl["key"] if pl else None
         if cur != self.theme["cur"] or pkey != self.theme.get("poster"):
-            slow = POSTER_FADE if "poster" in (cur, self.theme["cur"]) else FADE
+            if {cur, self.theme["cur"]} == set(POSTER_LOOKS) and pkey == self.theme.get("poster"):
+                slow = PAUSE_FADE   # paused / playing again
+            elif cur in POSTER_LOOKS or self.theme["cur"] in POSTER_LOOKS:
+                slow = POSTER_FADE
+            else:
+                slow = FADE
             if self.theme["cur"]:
                 self.fade_out(slow)   # shuffle, or into / out of the poster's colours: blend into the next look
-            elif fresh and cur == "poster":   # the lights were off (no theme): come up from dark
+            elif fresh and cur in POSTER_LOOKS:   # the lights were off (no theme): come up from dark
                 self.fade_out(slow, {d.id: [(0, 0, 0, 0)] * d.n for d in self.pixels if d.ok})
             self.theme.update(cur=cur, since=now, t0=now, poster=pkey)
-            self.status["theme_now"] = f"Matching {pl['title']}" if pl else THEMES[cur]
+            self.status["theme_now"] = ((f"Intermission: {pl['title']}" if pl.get("paused") else f"Matching {pl['title']}")
+                                        if pl else THEMES[cur])
             log("theme:", self.status["theme_now"])
         ac = self.album_cols()
         mh = self.cfg["music_hue"]

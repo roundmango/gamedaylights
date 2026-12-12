@@ -399,6 +399,28 @@ class Show:
             out.append(scale(c, k * 255 / m))
         return out
 
+    def intermission(self, s, length):
+        """Plex, paused: the poster colours as a soft ribbon winding up the tree (candy-cane style, but the
+        edges blend: no hard stripes), one turn rising about every 8 s, over a dim wash of the colours, with a
+        warm glow at the top. Nothing flickers and nothing goes black."""
+        look = self.poster_look or {}
+        cols = look.get("slots") or [(255, 190, 120, 0)]
+        warm = (255, 150, 60, 90)
+        out = []
+        for i in range(self.t.n):
+            y, a = self.t.y[i], self.t.a[i]
+            w = 0.5 + 0.5 * math.cos(2 * math.pi * (a + y * 1.5 - s / 8))   # 1.5 turns of ribbon up the tree
+            w = w * w * (3 - 2 * w)
+            rib = _along(cols, y * 0.5 - s / 40)                            # the ribbon slowly changes colour
+            m = max(max(rib), 1)
+            rib = scale(rib, 255 / m)
+            bg = _along(cols, y * 0.5 - s / 40 + 0.5)
+            bg = scale(bg, 0.22 * 255 / max(max(bg), 1))
+            c = mix(bg, rib, w)
+            g = max(0.0, min(1.0, (y - 0.78) / 0.22))                       # the warm glow at the top
+            out.append(mix(c, warm, 0.85 * g * g * (3 - 2 * g)))
+        return out
+
     def fade(self, s, length):
         k = max(0.0, 1 - s / length)
         return [scale(self.base, k) for _ in range(self.t.n)]
