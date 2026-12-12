@@ -19,6 +19,11 @@ small PNG, decoded here (stdlib zlib, no Pillow), and turned into a few colours 
 Paused still counts as watching: the tree shows "intermission" (a warm gold ribbon winding up the tree
 over the poster colours turned down low) until you play again. When nothing of yours has played for GRACE seconds the look ends and the
 engine goes back to the theme that was set (or lets the lights go if none was).
+
+Other apps (Netflix, Prime Video, Disney+ ...) aren't Plex, so Home Assistant tells us what an Apple TV is
+playing (POST /api/nowplaying: app, title, series, state, duration). The title is looked up in TMDB, through
+a Seerr / Overseerr / Jellyseerr server or with a TMDB API key, and that poster gets the same look. An app that
+sends no title (Netflix never does) gets its own colours instead. Your own Plex session always wins.
 """
 import colorsys
 import json
@@ -40,7 +45,8 @@ GRACE = 30     # seconds without your own session before the poster look ends
 VIDEO = ("movie", "episode")
 # users: "1" is the Plex server's owner. players: only these players count (hostnames, IPs, machine ids or
 # player names, e.g. "Living-Room.localdomain"); empty = any player.
-DEFAULTS = {"enabled": False, "url": "", "token": "", "users": ["1"], "players": []}
+DEFAULTS = {"enabled": False, "url": "", "token": "", "users": ["1"], "players": [],
+            "seerr_url": "", "seerr_key": "", "tmdb_key": ""}   # (title -> poster lookup for other apps)
 
 _known = {}   # hostname -> the last address it resolved to (used if a lookup fails)
 
@@ -313,6 +319,49 @@ def slots(cols, weights, n=8):
 
 
 
+# ---------- other apps (via Home Assistant) ----------
+EXT_SKIP = ("infuse", "plex")      # Plex itself covers these (and its titles say more)
+EXT_MAX_AGE = 6 * 3600             # nothing heard for this long: whatever it was has surely ended
+APP_COLOURS = {                    # no title or no poster found: the app's own colours (lower-case name part)
+    "netflix": [(229, 9, 20), (150, 0, 12), (255, 90, 60)],
+    "prime": [(0, 168, 225), (30, 70, 180), (130, 215, 255)],
+    "disney": [(20, 60, 210), (0, 150, 160), (120, 80, 220)],
+    "youtube": [(255, 0, 0), (255, 100, 60), (255, 225, 215)],
+    "crave": [(0, 110, 255), (0, 200, 180), (120, 80, 220)],
+    "max": [(0, 40, 255), (90, 40, 255), (150, 200, 255)],
+    "apple tv": [(255, 235, 210), (190, 210, 255), (255, 190, 120)],
+}
+POSTER_SIZE = "w154"
+
+
+def norm(t):
+    return "".join(c for c in str(t or "").lower() if c.isalnum())
+
+
+def best_result(results, query, prefer=None):
+    """The search hit to use: a movie or show with a poster, the exact title first, then the kind we expect
+    (a show if the app named a series, a movie if it runs an hour or more), then the search's own order."""
+    ok = [(i, r) for i, r in enumerate(results or []) if r.get("posterPath") or r.get("poster_path")]
+    ok = [(i, r) for i, r in ok if (r.get("mediaType") or r.get("media_type")) in ("movie", "tv")]
+    if not ok:
+        return None
+    q = norm(query)
+
+    def score(x):
+        i, r = x
+        kind = r.get("mediaType") or r.get("media_type")
+        return (norm(r.get("title") or r.get("name")) == q, prefer is not None and kind == prefer, -i)
+    return max(ok, key=score)[1]
+
+
+def app_look(app):
+    a = str(app or "").lower()
+    for k, cols in APP_COLOURS.items():
+        if k in a:
+            return {"cols": [tuple(c) for c in cols], "weights": [0.5, 0.3, 0.2], "motion": "calm", "period": 40}
+    return None
+
+
 # ---------- the poller ----------
 class Plex:
     def __init__(self, cfg, engine):
@@ -322,6 +371,9 @@ class Plex:
         self.status = dict({"state": "off", "error": "", "title": None, "colours": [], "motion": None, "others": 0},
                            **NO_CREDITS)
         self.credit_marks = {}  # ratingKey -> (credits start ms, "marker" | "estimate"): fetched once a title
+        self.ext = None         # what another app is playing, from Home Assistant (see now_playing)
+        self.ext_looks = {}     # (query, kind) -> look or None: each title is looked up once
+        self.lock = threading.Lock()
 
     def settings(self):
         s = dict(DEFAULTS)
@@ -356,6 +408,81 @@ class Plex:
             self.looks[path] = look
             return dict(look, title=title_of(m))
         return None
+
+    def now_playing(self, b):
+        """Home Assistant: what an Apple TV (or any media player) is playing. {"app", "title", "series",
+        "state": playing | paused | anything else = stopped, "duration": seconds, "type": "music" is ignored}."""
+        state = str(b.get("state") or "").lower()
+        app = str(b.get("app") or "").strip()
+        if state in ("playing", "paused") and app.lower() not in EXT_SKIP and str(b.get("type") or "").lower() != "music":
+            try:
+                dur = float(b.get("duration") or 0)
+            except (TypeError, ValueError):
+                dur = 0
+            new = {"app": app, "title": str(b.get("title") or "").strip(), "series": str(b.get("series") or "").strip(),
+                   "paused": state == "paused", "duration": dur, "at": time.time()}
+            if not self.ext or (self.ext["app"], self.ext["title"], self.ext["series"]) != (new["app"], new["title"], new["series"]):
+                log(f"now playing: {app or 'an app'}: {new['series'] or new['title'] or '(no title)'}" + (" (paused)" if new["paused"] else ""))
+            self.ext = new
+        else:
+            if self.ext:
+                log(f"now playing: {self.ext['app'] or 'the app'} stopped")
+            self.ext = None
+        threading.Thread(target=self.tick, daemon=True).start()
+        return {"ok": True}
+
+    def search(self, query, s):
+        """TMDB search results for a title, through Seerr if it's set, else TMDB itself with a key."""
+        q = urllib.parse.quote(query)
+        if s.get("seerr_url") and s.get("seerr_key"):
+            req = urllib.request.Request(s["seerr_url"].rstrip("/") + f"/api/v1/search?query={q}&page=1",
+                                         headers={"X-Api-Key": s["seerr_key"], "Accept": "application/json"})
+        elif s.get("tmdb_key"):
+            req = urllib.request.Request(f"https://api.themoviedb.org/3/search/multi?query={q}&api_key="
+                                         + urllib.parse.quote(s["tmdb_key"]), headers={"Accept": "application/json"})
+        else:
+            return []
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return json.loads(r.read()).get("results") or []
+
+    def ext_look(self, e, s):
+        """The look for another app's title: its TMDB poster, else the app's colours, else None (leave the theme)."""
+        query = e["series"] or e["title"]
+        prefer = "tv" if e["series"] else "movie" if e["duration"] >= 3600 else None
+        look = None
+        if query:
+            ck = (norm(query), prefer)
+            if ck in self.ext_looks:
+                look = self.ext_looks[ck]
+            else:
+                try:
+                    hit = best_result(self.search(query, s), query, prefer)
+                    if hit:
+                        path = hit.get("posterPath") or hit.get("poster_path")
+                        req = urllib.request.Request(f"https://image.tmdb.org/t/p/{POSTER_SIZE}{path}")
+                        with urllib.request.urlopen(req, timeout=8) as r:
+                            img = decode_image(r.read())
+                        if img:
+                            look = pick_colours(img[2])
+                            name = hit.get("title") or hit.get("name")
+                            year = (hit.get("releaseDate") or hit.get("release_date") or hit.get("firstAirDate")
+                                    or hit.get("first_air_date") or "")[:4]
+                            look.update(key="tmdb:" + path, title=f"{name} ({year})" if year else name)
+                except Exception as ex:
+                    log(f"now playing: couldn't look up the poster ({type(ex).__name__})")
+                    return None   # (not remembered: try again next time)
+                self.ext_looks = dict(list(self.ext_looks.items())[-30:])
+                self.ext_looks[ck] = look
+        if not look:
+            look = app_look(e["app"])
+            if look:
+                look.update(key="app:" + e["app"].lower(), title=e["title"] or e["app"])
+        if not look:
+            return None
+        look = dict(look)
+        look["slots"] = slots(look["cols"], look["weights"])
+        look["hue_fx"] = None
+        return look
 
     def preview(self, rating_key):
         """A library item's look, without touching the lights (to try the colour picking)."""
@@ -396,23 +523,29 @@ class Plex:
                 "duration": round(dur / 1000) if dur else None}
 
     def tick(self, now=None):
+        with self.lock:   # (Home Assistant's updates tick too, alongside the poller)
+            self._tick(now)
+
+    def _tick(self, now=None):
         now = now or time.time()
         s = self.settings()
         st = self.status
-        if not (s["enabled"] and s["url"] and s["token"]):
+        plex_set = bool(s["url"] and s["token"])
+        if not s["enabled"] or not (plex_set or self.ext):
             if self.engine.poster:
                 self.engine.set_poster(None)
             st.update(NO_CREDITS)
             st.update(state="off", title=None, colours=[], motion=None, others=0,
-                      error="" if s["enabled"] is False or (s["url"] and s["token"]) else "Set the Plex address and token.")
+                      error="" if s["enabled"] is False or plex_set else "Set the Plex address and token.")
             return
-        try:
-            data = json.loads(self.get("/status/sessions", s))
-            st["error"] = ""
-        except Exception as e:
-            st["error"] = f"Can't reach Plex ({type(e).__name__})"
-            log("plex:", st["error"])
-            data = None
+        data = None
+        if plex_set:
+            try:
+                data = json.loads(self.get("/status/sessions", s))
+                st["error"] = ""
+            except Exception as e:
+                st["error"] = f"Can't reach Plex ({type(e).__name__})"
+                log("plex:", st["error"])
         keys = player_keys(s["players"])
         mine = own_sessions(data, s["users"], keys) if data else []
         if data is not None:
@@ -427,6 +560,16 @@ class Plex:
                 st.update(self.credits(m, s))
                 look["paused"] = (m.get("Player") or {}).get("state") == "paused"   # paused: the intermission look
                 break
+        if not look and not mine and self.ext:   # another app on the Apple TV (Plex of yours always wins)
+            if now - self.ext["at"] > EXT_MAX_AGE:
+                self.ext = None
+            else:
+                look = self.ext_look(self.ext, s)
+                if look:
+                    look["paused"] = self.ext["paused"]
+                    st.update(NO_CREDITS)
+                else:
+                    self.last_mine = now   # nothing to show for it: keep whatever is on
         if look:
             self.last_mine = now
             was = self.engine.poster or {}

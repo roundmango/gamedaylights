@@ -46,7 +46,7 @@ DEFAULT_CONFIG = {
     "theme": None,          # None | "shuffle" | a theme id
     # Plex: the tree in the colours of the poster of what you're watching (plex.py). users: Plex user ids or
     # names whose playback counts ("1" is the server owner); token: an X-Plex-Token (never sent to the browser)
-    "plex": {"enabled": False, "url": "", "token": "", "users": ["1"], "players": []},
+    "plex": {"enabled": False, "url": "", "token": "", "users": ["1"], "players": [], "seerr_url": "", "seerr_key": "", "tmdb_key": ""},
     "shuffle_minutes": 5,
 }
 
@@ -185,6 +185,8 @@ class Config(Store):
             d.pop("clientkey", None)
         px = out.get("plex") or {}
         px["token_set"] = bool(px.pop("token", ""))
+        px["seerr_key_set"] = bool(px.pop("seerr_key", ""))
+        px["tmdb_key_set"] = bool(px.pop("tmdb_key", ""))
         out["plex"] = px
         return out
 

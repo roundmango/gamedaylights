@@ -55,3 +55,45 @@ when several TVs share a name like "Apple TV".
 3. **Plex**, then your **theme**.
 
 Pausing the lights from the game page (away from home) pauses this too.
+
+## Other apps (Netflix, Prime Video, Disney+ ...) through Home Assistant
+
+Plex only knows about Plex. For everything else, Home Assistant can tell the tree what an Apple TV (or any
+media player) is playing, and the tree finds that title's poster on TMDB:
+
+1. In setup, under **Plex → Other apps**, give it your Seerr / Overseerr / Jellyseerr address and API key
+   (it searches TMDB for you), or a free TMDB API key.
+2. In Home Assistant, send the player's state to the tree whenever it changes:
+
+```yaml
+# configuration.yaml
+rest_command:
+  tree_nowplaying:
+    url: http://TREE:8471/api/nowplaying
+    method: POST
+    content_type: application/json
+    payload: >-
+      {{ {"app": app, "title": title, "series": series, "state": state,
+          "duration": duration, "type": type} | to_json }}
+
+# automations.yaml
+- alias: Tree knows what the Apple TV plays
+  mode: queued
+  triggers:
+  - trigger: state
+    entity_id: media_player.living_room_apple_tv
+  actions:
+  - action: rest_command.tree_nowplaying
+    data:
+      app: "{{ state_attr('media_player.living_room_apple_tv', 'app_name') or '' }}"
+      title: "{{ state_attr('media_player.living_room_apple_tv', 'media_title') or '' }}"
+      series: "{{ state_attr('media_player.living_room_apple_tv', 'media_series_title') or '' }}"
+      state: "{{ states('media_player.living_room_apple_tv') }}"
+      duration: "{{ state_attr('media_player.living_room_apple_tv', 'media_duration') or 0 }}"
+      type: "{{ state_attr('media_player.living_room_apple_tv', 'media_content_type') or '' }}"
+```
+
+- A series name picks the show's poster; a title running an hour or more prefers a movie.
+- Apps that don't share what's playing (Netflix never does) get the app's own colours: Netflix reds,
+  Prime Video blues and so on. Music, Infuse and Plex are left to their own handling.
+- Your own Plex session always wins, and **Match what I'm watching** turns this off too.

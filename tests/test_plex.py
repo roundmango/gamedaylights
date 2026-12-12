@@ -1,5 +1,6 @@
 """Plex: whose sessions count, reading posters (stdlib PNG), the colours and motion picked, and the hand-over
 between the poster look and the theme. No network: Plex's replies are fixtures and fakes."""
+import time
 import colorsys
 import json
 import struct
@@ -421,3 +422,127 @@ class TestEngineHandOver(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOtherApps(unittest.TestCase):
+    """Home Assistant tells us what the Apple TV plays in other apps; TMDB has the poster."""
+
+    def make(self, sessions=None, enabled=True):
+        cfg = Config(Path(tempfile.mkdtemp()) / "c.json")
+        cfg["plex"] = {"enabled": enabled, "url": "http://plex:32400", "token": "t", "users": ["1"],
+                       "seerr_url": "http://seerr:5055", "seerr_key": "k"}
+        e = FakeEngine()
+        p = plex.Plex(cfg, e)
+        img = png(4, 6, [(20, 60, 220)] * 24)
+        p.searches = []
+
+        def get(path, s=None, accept=None, timeout=8):
+            return json.dumps(p.sessions).encode() if path == "/status/sessions" else img
+        p.get, p.sessions = get, sessions or {"MediaContainer": {}}
+        p.results = [{"mediaType": "movie", "title": "Cars 2", "releaseDate": "2011-06-11", "posterPath": "/c2.jpg"},
+                     {"mediaType": "tv", "name": "My Two Cars", "posterPath": "/x.jpg"}]
+        p.search = lambda q, s: p.searches.append(q) or p.results
+        plex.urllib.request.urlopen = self.fake_open(img)
+        return p, e
+
+    def fake_open(self, img):
+        class R:
+            def __init__(self, b): self.b = b
+            def read(self): return self.b
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+        return lambda req, timeout=8: R(img)
+
+    def setUp(self):
+        self.real_open = plex.urllib.request.urlopen
+        self.real_thread = plex.threading.Thread
+        plex.threading.Thread = lambda target, daemon=True, **k: type("T", (), {"start": lambda s: None})()
+
+    def tearDown(self):
+        plex.urllib.request.urlopen = self.real_open
+        plex.threading.Thread = self.real_thread
+
+    def test_disney_title_gets_its_poster(self):
+        p, e = self.make()
+        p.now_playing({"app": "Disney+", "title": "Cars 2", "state": "playing", "duration": 6415})
+        p.tick(time.time())
+        self.assertEqual(e.poster["title"], "Cars 2 (2011)")
+        self.assertEqual(e.poster["key"], "tmdb:/c2.jpg")
+        self.assertFalse(e.poster["paused"])
+        p.now_playing({"app": "Disney+", "title": "Cars 2", "state": "paused", "duration": 6415})
+        p.tick(time.time())
+        self.assertTrue(e.poster["paused"])
+        self.assertEqual(p.searches, ["Cars 2"])   # looked up once
+
+    def test_series_prefers_the_show(self):
+        p, e = self.make()
+        p.results = [{"mediaType": "movie", "title": "Peppa Pig: Holiday", "posterPath": "/m.jpg"},
+                     {"mediaType": "tv", "name": "Peppa Pig", "firstAirDate": "2004-05-31", "posterPath": "/pp.jpg"}]
+        p.now_playing({"app": "Prime Video", "title": "Muddy Puddles", "series": "Peppa Pig", "state": "playing", "duration": 314})
+        p.tick(time.time())
+        self.assertEqual(e.poster["key"], "tmdb:/pp.jpg")
+
+    def test_netflix_without_a_title_gets_netflix_colours(self):
+        p, e = self.make()
+        p.now_playing({"app": "Netflix", "state": "playing"})
+        p.tick(time.time())
+        self.assertEqual(e.poster["key"], "app:netflix")
+        self.assertEqual(e.poster["cols"][0], (229, 9, 20))
+        self.assertEqual(p.searches, [])
+
+    def test_unknown_app_without_title_leaves_the_theme(self):
+        p, e = self.make()
+        p.now_playing({"app": "Some App", "state": "playing"})
+        p.tick(time.time())
+        self.assertIsNone(e.poster)
+
+    def test_music_and_infuse_are_ignored(self):
+        p, e = self.make()
+        p.now_playing({"app": "Music", "title": "Song", "state": "playing", "type": "music"})
+        self.assertIsNone(p.ext)
+        p.now_playing({"app": "Infuse", "title": "Cars 2", "state": "playing"})
+        self.assertIsNone(p.ext)
+
+    def test_stopping_goes_back_after_the_grace(self):
+        p, e = self.make()
+        t = time.time()
+        p.now_playing({"app": "Disney+", "title": "Cars 2", "state": "playing", "duration": 6415})
+        p.tick(t)
+        p.now_playing({"app": "Disney+", "state": "idle"})
+        p.tick(t + 5)
+        self.assertIsNotNone(e.poster)
+        p.tick(t + plex.GRACE + 6)
+        self.assertIsNone(e.poster)
+
+    def test_your_plex_wins(self):
+        p, e = self.make(SESSIONS)
+        p.now_playing({"app": "Disney+", "title": "Cars 2", "state": "playing", "duration": 6415})
+        p.tick(time.time())
+        self.assertEqual(e.poster["title"], "Another Movie (1999)")
+
+    def test_switch_off_means_no_poster(self):
+        p, e = self.make(enabled=False)
+        p.now_playing({"app": "Netflix", "state": "playing"})
+        p.tick(time.time())
+        self.assertIsNone(e.poster)
+
+    def test_works_without_plex_set_up(self):
+        p, e = self.make()
+        p.cfg["plex"]["token"] = ""
+        p.now_playing({"app": "Netflix", "state": "playing"})
+        p.tick(time.time())
+        self.assertEqual(e.poster["key"], "app:netflix")
+
+    def test_keys_never_reach_the_browser(self):
+        p, _ = self.make()
+        p.cfg["plex"]["tmdb_key"] = "secret"
+        pub = p.cfg.public()["plex"]
+        self.assertNotIn("seerr_key", pub)
+        self.assertNotIn("tmdb_key", pub)
+        self.assertTrue(pub["seerr_key_set"] and pub["tmdb_key_set"])
+
+    def test_best_result(self):
+        r = [{"mediaType": "person", "name": "Cars 2"}, {"mediaType": "movie", "title": "Cars", "posterPath": "/a"},
+             {"mediaType": "movie", "title": "Cars 2", "posterPath": "/b"}, {"mediaType": "tv", "name": "Cars 2"}]
+        self.assertEqual(plex.best_result(r, "cars 2")["posterPath"], "/b")
+        self.assertIsNone(plex.best_result([], "x"))

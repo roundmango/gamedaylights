@@ -177,7 +177,9 @@ class App:
     def plex_status(self):
         s = self.plex.settings()
         return dict(self.plex.status, enabled=bool(s["enabled"]), url=s["url"], token_set=bool(s["token"]),
-                    users=s["users"], players=s["players"], waiting=bool(self.engine.poster and self.engine.status["game"]))
+                    users=s["users"], players=s["players"], waiting=bool(self.engine.poster and self.engine.status["game"]),
+                    seerr_url=s.get("seerr_url", ""), seerr_key_set=bool(s.get("seerr_key")), tmdb_key_set=bool(s.get("tmdb_key")),
+                    now_playing_app=(self.plex.ext or {}).get("app"))
 
     def plex_settings(self, b):
         """enabled, url, token (set it; "" leaves it, clear_token removes it), users (list or "1, name")."""
@@ -197,6 +199,14 @@ class App:
             if "users" in b:
                 us = b["users"] if isinstance(b["users"], list) else str(b["users"] or "").split(",")
                 s["users"] = [str(x).strip() for x in us if str(x).strip()] or ["1"]
+            if "seerr_url" in b:
+                u = str(b["seerr_url"] or "").strip().rstrip("/")
+                s["seerr_url"] = ("http://" + u) if u and "://" not in u else u
+            for k in ("seerr_key", "tmdb_key"):   # like the token: "" leaves it, clear_<k> removes it
+                if b.get(k):
+                    s[k] = str(b[k]).strip()
+                if b.get("clear_" + k):
+                    s[k] = ""
             if "players" in b:   # [] = any player
                 ps = b["players"] if isinstance(b["players"], list) else str(b["players"] or "").split(",")
                 s["players"] = list(dict.fromkeys(str(x).strip() for x in ps if str(x).strip()))
@@ -372,6 +382,8 @@ def make_handler(app):
                     cfg.apply_preset(b["delay_preset"])
             elif p == "/api/plex":   # settings; the reply has the status, never the token
                 return app.plex_settings(b)
+            elif p == "/api/nowplaying":   # Home Assistant: what an Apple TV is playing (app, title, state ...)
+                return app.plex.now_playing(b)
             elif p == "/api/plex/preview":   # {"rating_key": "123"}: a library item's colours, lights untouched
                 return app.plex.preview(b.get("rating_key"))
             elif p == "/api/delay":

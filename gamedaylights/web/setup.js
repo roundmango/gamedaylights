@@ -495,6 +495,9 @@ async function renderPlex() {
   $('plextoken').placeholder = p.token_set ? 'Saved (type a new one to change it)' : 'Paste your X-Plex-Token';
   $('plexusers').value = (p.users || ['1']).join(', ');
   $('plexplayers').value = (p.players || []).join(', ');
+  $('seerrurl').value = p.seerr_url || '';
+  $('seerrkey').value = ''; $('seerrkey').placeholder = p.seerr_key_set ? 'Saved (type a new one to change it)' : 'Paste the API key';
+  $('tmdbkey').value = ''; $('tmdbkey').placeholder = p.tmdb_key_set ? 'Saved (type a new one to change it)' : 'Paste the API key';
   try { plexStatus((await api('status')).plex); } catch (e) {}
 }
 async function savePlex(fields) {
@@ -506,4 +509,7 @@ $('plexurl').onchange = (e) => savePlex({url: e.target.value});
 $('plextoken').onchange = (e) => { if (e.target.value.trim()) savePlex({token: e.target.value.trim()}); };
 $('plexusers').onchange = (e) => savePlex({users: e.target.value});
 $('plexplayers').onchange = (e) => savePlex({players: e.target.value});
+$('seerrurl').onchange = (e) => savePlex({seerr_url: e.target.value});
+$('seerrkey').onchange = (e) => { if (e.target.value.trim()) savePlex({seerr_key: e.target.value.trim()}); };
+$('tmdbkey').onchange = (e) => { if (e.target.value.trim()) savePlex({tmdb_key: e.target.value.trim()}); };
 setInterval(() => { if (!$('step-done').classList.contains('hidden')) api('status').then((s) => plexStatus(s.plex)).catch(() => {}); }, 10000);
