@@ -18,6 +18,12 @@ Settings (the gear) › **More** › **Plex: match what you're watching**:
 Only the Plex server's owner (Plex user id `1`) by default, so friends streaming from your server don't
 change your lights. Add other Plex users by id or name under **Who counts as you**.
 
+To react to one TV only (say the living room, not the bedroom), list it under **Only these players**: a
+hostname (looked up each time, e.g. `living-room.local`), an IP address, the player's name in Plex, or its
+machine id. While you're watching, the players you're playing on are listed there to tick. Empty means any
+player. Matching by address works for any app that plays from Plex (Plex itself, Infuse ...), which helps
+when several TVs share a name like "Apple TV".
+
 ## What it does
 
 - Checks what's playing every 10 seconds (every 3 while you're watching). Movies and episodes count

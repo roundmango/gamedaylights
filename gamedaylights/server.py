@@ -177,7 +177,7 @@ class App:
     def plex_status(self):
         s = self.plex.settings()
         return dict(self.plex.status, enabled=bool(s["enabled"]), url=s["url"], token_set=bool(s["token"]),
-                    users=s["users"], waiting=bool(self.engine.poster and self.engine.status["game"]))
+                    users=s["users"], players=s["players"], waiting=bool(self.engine.poster and self.engine.status["game"]))
 
     def plex_settings(self, b):
         """enabled, url, token (set it; "" leaves it, clear_token removes it), users (list or "1, name")."""
@@ -197,6 +197,9 @@ class App:
             if "users" in b:
                 us = b["users"] if isinstance(b["users"], list) else str(b["users"] or "").split(",")
                 s["users"] = [str(x).strip() for x in us if str(x).strip()] or ["1"]
+            if "players" in b:   # [] = any player
+                ps = b["players"] if isinstance(b["players"], list) else str(b["players"] or "").split(",")
+                s["players"] = list(dict.fromkeys(str(x).strip() for x in ps if str(x).strip()))
             self.cfg["plex"] = s
             self.cfg.save()
         self.plex.last_mine = 0

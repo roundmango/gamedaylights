@@ -71,6 +71,37 @@ class TestSessions(unittest.TestCase):
         self.assertEqual(plex.own_sessions(SESSIONS, []), [])
         self.assertEqual(plex.own_sessions({}, ["1"]), [])
 
+    def test_only_the_living_room_player(self):
+        lookups = []
+
+        def resolve(h):
+            lookups.append(h)
+            return {"living-room.localdomain": "192.0.2.62"}[h.lower()]
+        keys = plex.player_keys(["Living-Room.localdomain"], resolve)
+        self.assertIn("192.0.2.62", keys)
+        mine = plex.own_sessions(SESSIONS, ["1"], keys)
+        self.assertEqual([m["title"] for m in mine], ["Another Movie"])   # the bedroom Apple TV is ignored
+        self.assertEqual(plex.others(SESSIONS, ["1"], keys), 3)
+        self.assertEqual(lookups, ["Living-Room.localdomain"])   # looked up at check time
+
+    def test_hostname_lookup_fails_uses_last_address(self):
+        plex.player_keys(["tv.example"], lambda h: "192.0.2.41")
+        def down(h):
+            raise OSError("no DNS")
+        keys = plex.player_keys(["tv.example"], down)
+        self.assertEqual([m["title"] for m in plex.own_sessions(SESSIONS, ["1"], keys)], ["Pilot"])
+
+    def test_players_by_name_id_or_address(self):
+        for p in ("BEDROOM-PLEX", "192.0.2.41"):
+            self.assertEqual([m["title"] for m in plex.own_sessions(SESSIONS, ["1"], plex.player_keys([p]))], ["Pilot"])
+        both = plex.own_sessions(SESSIONS, ["1"], plex.player_keys(["apple tv"]))   # a shared name matches both
+        self.assertEqual(len(both), 2)
+        self.assertEqual(len(plex.own_sessions(SESSIONS, ["1"], plex.player_keys([]))), 2)   # empty: any player
+
+    def test_players_now_lists_only_yours(self):
+        now = plex.players_now(SESSIONS, ["1"])
+        self.assertEqual(sorted(p["address"] for p in now), ["192.0.2.41", "192.0.2.62"])
+
     def test_episode_uses_the_show_poster(self):
         ep = next(m for m in SESSIONS["MediaContainer"]["Metadata"] if m["type"] == "episode")
         self.assertEqual(plex.image_paths(ep)[0], "/library/metadata/59/thumb/2")
@@ -241,6 +272,18 @@ class TestPoller(unittest.TestCase):
         p.tick(1003)
         self.assertFalse(e.poster["paused"])
         self.assertEqual(p.status["state"], "matching")
+
+    def test_other_player_ignored(self):
+        p, e = self.make(SESSIONS)
+        p.cfg["plex"]["players"] = ["BEDROOM-PLEX"]
+        p.tick(1000)
+        self.assertEqual(e.poster["title"], "Example Show S1E1")
+        self.assertTrue(e.poster["paused"])
+        self.assertEqual([x["on"] for x in p.status["players_now"]], [False, True] if p.status["players_now"][0]["id"] != "BEDROOM-PLEX" else [True, False])
+        p.cfg["plex"]["players"] = ["192.0.2.99"]   # a TV that isn't playing anything
+        p.tick(1003)
+        p.tick(1003 + plex.GRACE + 1)
+        self.assertIsNone(e.poster)
 
     def test_friend_alone_changes_nothing(self):
         p, e = self.make({"MediaContainer": {"Metadata": SESSIONS["MediaContainer"]["Metadata"][:1]}})

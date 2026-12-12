@@ -22,7 +22,9 @@ engine goes back to the theme that was set (or lets the lights go if none was).
 """
 import colorsys
 import json
+import ipaddress
 import math
+import socket
 import struct
 import threading
 import time
@@ -36,13 +38,50 @@ POLL = 10      # seconds between /status/sessions checks
 POLL_WATCHING = 3   # ... while you're watching, so pausing and playing again show quickly
 GRACE = 30     # seconds without your own session before the poster look ends
 VIDEO = ("movie", "episode")
-DEFAULTS = {"enabled": False, "url": "", "token": "", "users": ["1"]}   # "1": the Plex server's owner
+# users: "1" is the Plex server's owner. players: only these players count (hostnames, IPs, machine ids or
+# player names, e.g. "Living-Room.localdomain"); empty = any player.
+DEFAULTS = {"enabled": False, "url": "", "token": "", "users": ["1"], "players": []}
+
+_known = {}   # hostname -> the last address it resolved to (used if a lookup fails)
+
+
+def player_keys(players, resolve=None):
+    """The set of strings a session's player can match: each entry as given (lower case) and, for hostnames,
+    the address it resolves to now (else the last one known)."""
+    resolve = resolve or socket.gethostbyname
+    keys = set()
+    for p in players or []:
+        p = str(p).strip()
+        if not p:
+            continue
+        keys.add(p.lower())
+        try:
+            ipaddress.ip_address(p)
+            continue   # already an address
+        except ValueError:
+            pass
+        if "." in p or p.lower().endswith("local"):
+            try:
+                _known[p.lower()] = resolve(p)
+            except (OSError, UnicodeError):
+                pass
+            if _known.get(p.lower()):
+                keys.add(_known[p.lower()])
+    return keys
+
+
+def player_matches(m, keys):
+    """keys: from player_keys; None/empty = any player."""
+    if not keys:
+        return True
+    pl = m.get("Player") or {}
+    return bool({str(pl.get(k, "")).strip().lower() for k in ("address", "machineIdentifier", "title")} & keys)
 
 
 # ---------- which sessions count ----------
-def own_sessions(data, users):
-    """The video sessions (movies, episodes) played by the allowed users, playing ones first.
-    users: Plex user ids or names (as strings); data: /status/sessions JSON."""
+def own_sessions(data, users, keys=None):
+    """The video sessions (movies, episodes) played by the allowed users (on the allowed players, if keys),
+    playing ones first. users: Plex user ids or names (as strings); keys: player_keys(); data: /status/sessions."""
     allowed = {str(u).strip().lower() for u in users or [] if str(u).strip()}
     out = []
     for m in (data or {}).get("MediaContainer", {}).get("Metadata") or []:
@@ -51,15 +90,27 @@ def own_sessions(data, users):
         u = m.get("User") or {}
         if not ({str(u.get("id", "")).lower(), str(u.get("title", "")).lower()} & allowed):
             continue
+        if not player_matches(m, keys):
+            continue
         out.append(m)
     out.sort(key=lambda m: (m.get("Player") or {}).get("state") != "playing")   # (stable: paused after)
     return out
 
 
-def others(data, users):
-    """How many sessions are someone else's (or not video): shown in the status, so you can see they're ignored."""
+def others(data, users, keys=None):
+    """How many sessions don't count (someone else's, another player, music): shown so you can see they're ignored."""
     n = len((data or {}).get("MediaContainer", {}).get("Metadata") or [])
-    return n - len(own_sessions(data, users))
+    return n - len(own_sessions(data, users, keys))
+
+
+def players_now(data, users):
+    """Players the allowed users are watching on right now (any player), to pick from in Settings."""
+    out = []
+    for m in own_sessions(data, users):
+        pl = m.get("Player") or {}
+        out.append({"title": pl.get("title", ""), "product": pl.get("product", ""), "address": pl.get("address", ""),
+                    "id": pl.get("machineIdentifier", ""), "state": pl.get("state", "")})
+    return out
 
 
 def image_paths(m):
@@ -313,9 +364,13 @@ class Plex:
             st["error"] = f"Can't reach Plex ({type(e).__name__})"
             log("plex:", st["error"])
             data = None
-        mine = own_sessions(data, s["users"]) if data else []
+        keys = player_keys(s["players"])
+        mine = own_sessions(data, s["users"], keys) if data else []
         if data is not None:
-            st["others"] = others(data, s["users"])
+            st["others"] = others(data, s["users"], keys)
+            st["players_now"] = [dict(p, on=player_matches({"Player": {"address": p["address"], "machineIdentifier": p["id"],
+                                                                      "title": p["title"]}}, keys) and bool(keys))
+                                 for p in players_now(data, s["users"])]
         look = None
         for m in mine:
             look = self.look_for(m, s)

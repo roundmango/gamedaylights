@@ -46,7 +46,7 @@ DEFAULT_CONFIG = {
     "theme": None,          # None | "shuffle" | a theme id
     # Plex: the tree in the colours of the poster of what you're watching (plex.py). users: Plex user ids or
     # names whose playback counts ("1" is the server owner); token: an X-Plex-Token (never sent to the browser)
-    "plex": {"enabled": False, "url": "", "token": "", "users": ["1"]},
+    "plex": {"enabled": False, "url": "", "token": "", "users": ["1"], "players": []},
     "shuffle_minutes": 5,
 }
 

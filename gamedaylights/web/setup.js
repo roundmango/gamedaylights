@@ -479,6 +479,13 @@ function plexStatus(p) {
   else if (p.state === 'matching') msg = `Now matching: <b>${esc(p.title)}</b> (${esc(p.motion)}, round the tree every ${esc(p.period)} s) ${sw}${p.waiting ? '<br>A game is on: its lights win until it ends.' : ''}`;
   else msg = 'On. Waiting for you to press play' + (p.others ? ` (ignoring ${p.others} other stream${p.others > 1 ? 's' : ''})` : '') + '.';
   $('plexstatus').innerHTML = msg;
+  const now = p.players_now || [];
+  $('plexnow').innerHTML = now.length ? '<div class=note style="margin-top:8px">Playing now (tick to use only that one):</div>' + now.map((x, i) =>
+    `<label class=check><input type=checkbox data-i=${i} ${x.on ? 'checked' : ''}> ${esc(x.title)} (${esc(x.product)}, ${esc(x.address)})</label>`).join('') : '';
+  $('plexnow').querySelectorAll('input').forEach((c) => (c.onchange = () => {
+    const x = now[c.dataset.i], list = (cfg.plex.players || []).filter((v) => v !== x.address);
+    savePlex({players: c.checked ? list.concat([x.address]) : list});
+  }));
 }
 async function renderPlex() {
   const p = cfg.plex || {};
@@ -487,6 +494,7 @@ async function renderPlex() {
   $('plextoken').value = '';
   $('plextoken').placeholder = p.token_set ? 'Saved (type a new one to change it)' : 'Paste your X-Plex-Token';
   $('plexusers').value = (p.users || ['1']).join(', ');
+  $('plexplayers').value = (p.players || []).join(', ');
   try { plexStatus((await api('status')).plex); } catch (e) {}
 }
 async function savePlex(fields) {
@@ -497,4 +505,5 @@ $('plexon').onchange = (e) => savePlex({enabled: e.target.checked});
 $('plexurl').onchange = (e) => savePlex({url: e.target.value});
 $('plextoken').onchange = (e) => { if (e.target.value.trim()) savePlex({token: e.target.value.trim()}); };
 $('plexusers').onchange = (e) => savePlex({users: e.target.value});
+$('plexplayers').onchange = (e) => savePlex({players: e.target.value});
 setInterval(() => { if (!$('step-done').classList.contains('hidden')) api('status').then((s) => plexStatus(s.plex)).catch(() => {}); }, 10000);
