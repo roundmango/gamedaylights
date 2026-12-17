@@ -143,7 +143,7 @@ function nanoleafBody(d, body) {
 function sonosBody(d, body) {
   body.innerHTML = `<label class=check style="margin-top:8px"><input type=checkbox class=on ${cfg.sound.on ? 'checked' : ''}> Play sounds on game day</label>
     <label class=note style="display:block;margin-top:8px">Sound volume <input type=range min=5 max=100 value="${d.volume ?? 40}" class=vol></label>
-    <button class="small ghost" style="margin-top:6px">Play a test sound</button> <span class="note res"></span>
+    <button class="small ghost" style="margin-top:6px">Play a test sound</button><div class="note res" style="margin-top:6px"></div>
     <div class=note>Which sound for which moment: Sounds, on the More tab.</div>`;
   body.querySelector('.on').onchange = async (e) => { await api('sound', {on: e.target.checked}); await loadConfig(); };
   body.querySelector('.vol').onchange = (e) => update(d.id, {volume: +e.target.value});
@@ -397,7 +397,7 @@ async function renderSound() {
     ['none', 'No sound']].map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('');
   const row = (label, cur, extra, save) => {
     const el = document.createElement('div'); el.className = 'light';
-    el.innerHTML = `<span>${esc(label)}</span><span><select>${options(cur, extra)}</select> <button class="small ghost">▶</button></span>`;
+    el.innerHTML = `<span>${esc(label)}</span><span class=ctl><select>${options(cur, extra)}</select> <button class="small ghost">▶</button></span>`;
     const sel = el.querySelector('select');
     sel.onchange = () => save(sel.value);
     el.querySelector('button').onclick = () => {

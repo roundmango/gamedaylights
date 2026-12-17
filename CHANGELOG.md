@@ -2,6 +2,14 @@
 
 Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
 
+## 0.7.1: Settings page fixes
+
+- The **Sounds** and **Plex** cards in Settings › More show their titles again.
+- The Plex token and API key boxes match the other boxes (they were plain white).
+- Each sound's picker and ▶ button stay on one line.
+- The Sonos test result gets a line of its own under the button.
+- The Plex card points to the Plex guide for the Home Assistant setup.
+
 ## 0.7.0: Plex, your other apps, and Sonos sounds that work
 
 - **Plex: match what you're watching** ([Plex guide](docs/plex.md)). Play a movie or show on your Plex

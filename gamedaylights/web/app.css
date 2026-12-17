@@ -20,7 +20,7 @@ button.on,.go{background:var(--go);color:var(--goText);font-weight:600}
 .note{color:var(--muted);font-size:14px;line-height:1.4}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .grid2 button{margin:0;font-size:15px}
-input[type=text],input[type=number],select{font:inherit;font-size:16px;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
+input[type=text],input[type=password],input[type=number],select{font:inherit;font-size:16px;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
 input[type=range]{width:100%;height:36px;accent-color:var(--go)}
 label.check{display:flex;align-items:center;gap:10px;margin:10px 0;font-size:16px}
 label.check input{width:22px;height:22px;accent-color:var(--go)}
@@ -39,7 +39,7 @@ label.check input{width:22px;height:22px;accent-color:var(--go)}
 .dev .head b{flex:1}
 .dot{width:10px;height:10px;border-radius:50%;background:#666;flex:none}.dot.ok{background:var(--ok)}.dot.bad{background:#c0392b}
 .light{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
-.light span{flex:1;font-size:15px}.light select{width:auto;font-size:14px;padding:6px}
+.light span{flex:1;font-size:15px}.light .ctl{flex:0 0 auto;white-space:nowrap}.light select{width:auto;font-size:14px;padding:6px}
 .steps{display:flex;gap:4px;margin:0 0 16px}.steps div{flex:1;height:4px;border-radius:2px;background:var(--card2)}.steps div.done{background:var(--go)}
 .preset{text-align:left;display:block}.preset small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
 .preview{display:block;width:100%;height:240px;background:#060d15;border-radius:18px;margin-bottom:14px}
@@ -57,7 +57,7 @@ label.check input{width:22px;height:22px;accent-color:var(--go)}
 .edit .settabs button.on{background:var(--go);color:var(--goText)}
 .edit .steps,.edit section>.row,.edit #home{display:none}
 .edit .editonly{display:flex}
-.edit #step-done h2{display:none}
+.edit #step-done > .card:first-child h2{display:none}
 a.button{display:block;text-align:center;text-decoration:none;border-radius:12px;color:#fff;flex:1;margin:4px 0}
 #awaycard button{margin-top:8px}
 .pause{margin-top:8px;color:var(--muted);font-size:14px}
