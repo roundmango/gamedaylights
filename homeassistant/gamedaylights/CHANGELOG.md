@@ -2,6 +2,36 @@
 
 Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
 
+## 0.7.0: Plex, your other apps, and Sonos sounds that work
+
+- **Plex: match what you're watching** ([Plex guide](https://github.com/roundmango/gamedaylights/blob/main/docs/plex.md)). Play a movie or show on your Plex
+  server and the tree takes the colours of its poster (an episode uses its show's poster): blended into
+  each other and drifting slowly round the tree, a little quicker for warm posters and slower for cool or
+  dark ones, never flickering, with slow cross-fades in and out. Hue lights that follow the theme follow
+  the poster too. Stop (or after 30 s with nothing playing) and your theme comes back. A game still wins.
+  - **Intermission** while you're paused: a bright warm gold ribbon winds up the tree over the poster
+    colours turned down low, with a warm glow at the top. Press play and it dissolves back.
+  - **Only you:** only the server owner's playback counts unless you add other Plex users, so friends
+    streaming from your server don't change your lights.
+  - **Only the TVs you choose:** react to one TV (say the living room, not the bedroom) by its hostname,
+    address, name in Plex or machine id; the players you're watching on are listed to tick. Matching by
+    address works for any app that plays from Plex (Plex, Infuse ...).
+  - **End credits** for your automations: the status says when the end credits are on (from Plex's
+    credits markers, or an estimate), with the position and runtime, e.g. to bring the room lights up.
+- **Other apps (Netflix, Prime Video, Disney+ ...) through Home Assistant.** Home Assistant tells the tree
+  what an Apple TV (or any media player) is playing, and the tree finds that title's poster on TMDB
+  (through your Seerr / Overseerr / Jellyseerr, or a free TMDB key). Apps that don't share titles get their
+  own colours (Netflix reds, Prime Video blues ...). Copy-paste setup in the [Plex guide](https://github.com/roundmango/gamedaylights/blob/main/docs/plex.md).
+- **Sonos sounds that tell you what's wrong** ([sounds guide](https://github.com/roundmango/gamedaylights/blob/main/docs/sounds.md)). **Play a test sound** on
+  a Sonos card now waits for the speaker and says whether it played, can't be reached, refused, or
+  couldn't fetch the sound (and from which address). The Sonos card has its own **Play sounds** switch
+  (sounds are off until you turn them on, and that switch used to be on another tab).
+  - The address the speakers fetch sounds from is worked out automatically. It used to stay blank when
+    the setup page was opened through Home Assistant or by a name, so nothing played.
+  - Scans list Sonos speakers by name and leave out the ones that can't play sounds (S1 speakers, Subs,
+    the surrounds of a home theatre).
+  - Every sound is logged, and so is the reason one is skipped (sounds off, no sound picked, file gone).
+
 ## 0.6.0: Music visualizer, sounds, and more Hue
 
 - **Music visualizer** between games ([music guide](https://github.com/roundmango/gamedaylights/blob/main/docs/music.md)):

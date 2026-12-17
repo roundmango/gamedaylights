@@ -46,6 +46,24 @@ when several TVs share a name like "Apple TV".
 - When nothing of yours has played for 30 seconds, it fades back to your theme (or lets the lights go if
   no theme is set).
 
+## End credits (for your automations)
+
+While you're watching, `/api/status` has, under `plex`: `credits` (true while the end credits are on,
+paused in them included), `credits_at` (when they start, in seconds), `credits_from` (`marker` when Plex
+has a credits marker, `estimate` for the last 4 % of the runtime otherwise), `position` and `duration`.
+Opening credits are ignored. The lights don't change; use it in Home Assistant, e.g. to bring the room
+lights up as the credits roll (`TREE` is the machine running GamedayLights; the port is 8080 in Docker,
+8471 for the Home Assistant add-on):
+
+```yaml
+rest:
+  - resource: http://TREE:8471/api/status
+    scan_interval: 10
+    binary_sensor:
+      - name: Movie credits
+        value_template: "{{ value_json.plex.credits }}"
+```
+
 ## Who wins
 
 1. **A game.** Game lights win, as they do over themes; the poster look comes back after the game if

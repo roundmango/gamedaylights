@@ -10,7 +10,10 @@
   <img src="docs/images/themes.gif" width="250" alt="Between-game themes">
 </p>
 
-> **New in 0.6.0:** your lights as a **music visualizer**: AirPlay music (colours from the album cover)
+> **New in 0.7.0:** the tree takes the colours of **what you're watching** on Plex (and Netflix, Prime
+> Video and more through Home Assistant), with an intermission while you're paused; Sonos sounds that say
+> what's wrong when they don't play.
+> **0.6.0:** your lights as a **music visualizer**: AirPlay music (colours from the album cover)
 > or your phone's microphone, eight styles, Hue lights joining in. Plus game-day **sounds** on Sonos and
 > Home Assistant speakers, Hue lights that **match your theme**, and a **TV backlight** that celebrates even
 > with a Hue Sync Box.
@@ -47,6 +50,7 @@ team-colour stripes run on your lights. Between games, pick an ambient theme.
   - Baseball: runs, home runs and grand slams.
 - **Sounds (optional, off until you turn them on):** a goal horn, whistle or fanfare on Sonos speakers or
   any speaker in Home Assistant, timed with the lights; or upload your team's own touchdown song.
+  **[Sounds guide →](docs/sounds.md)**
 - **Hue extras:** Hue lights can take the tree theme's colours between games, and a **TV backlight** (a
   lightstrip behind the TV) celebrates scores; with a Hue Sync Box, syncing pauses for the celebration and
   then carries on.

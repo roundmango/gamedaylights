@@ -1,2 +1,2 @@
 """gamedaylights: smart lights that react to live sports scores."""
-__version__ = "0.6.0"
+__version__ = "0.7.0"

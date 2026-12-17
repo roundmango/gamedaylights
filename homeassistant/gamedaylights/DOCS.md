@@ -27,12 +27,20 @@ GamedayLights saves each light's state before the game and puts it back afterwar
 ## Sounds and music
 
 **Sounds** (off until you turn them on in Settings › Sounds): Sonos speakers, and speakers in Home Assistant
-(Google Cast, HomePod, Echo ...), play a goal horn or your team's own song with the lights.
+(Google Cast, HomePod, Echo ...), play a goal horn or your team's own song with the lights. Tick **Play
+sounds** on the Sonos card and use **Play a test sound**: it says what's wrong if the speaker can't play it.
+See the [sounds guide](https://github.com/roundmango/gamedaylights/blob/main/docs/sounds.md).
 
 **Music visualizer:** between games, **Dance to music** on the game page listens through your phone's
 microphone; open the page over https for that (browsers only allow the microphone on secure pages). The
 AirPlay version needs a separate AirPlay receiver; see the
 [music guide](https://github.com/roundmango/gamedaylights/blob/main/docs/music.md).
+
+## Plex and your other apps
+
+Between games the tree can take the colours of the poster of what you're watching on Plex, or on an Apple
+TV through Home Assistant (Netflix, Prime Video ...): Settings › More › **Plex**. See the
+[Plex guide](https://github.com/roundmango/gamedaylights/blob/main/docs/plex.md).
 
 ## More
 
