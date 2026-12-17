@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-latest, name: mac-arm64}
+          - {os: macos-15, name: mac-arm64}   # a named image: macos-latest jobs sat unassigned and got cancelled (Dec 2026)
           - {os: macos-15-intel, name: mac-intel}
           - {os: windows-latest, name: windows}
     runs-on: ${{ matrix.os }}
@@ -45,10 +45,12 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    # attach whatever built: one stuck runner shouldn't leave the release with no downloads
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           path: out
           merge-multiple: true
