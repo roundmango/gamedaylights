@@ -13,7 +13,9 @@ Timing (ported unchanged from the original script, where it was "right on the ma
 import base64
 import collections
 import json
+import os
 import random
+import socket
 import threading
 import time
 
@@ -40,6 +42,7 @@ class Engine:
         self.status = {"game": None, "last_score_at": None, "last_score": "", "hist": [], "taps": [],
                        "cal_msg": "", "theme_now": None, "playing": None}
         self.devices, self.pixels, self.scenes, self.shows = [], [], [], {}
+        self.fetched = {}   # speaker IP -> when it last fetched a sound from us (for the setup page's test)
         self.reload = True
         self.theme = {"on": False, "cur": None, "since": 0, "t0": 0}
         self.next_start_retry = 0
@@ -283,27 +286,41 @@ class Engine:
         """The event's sound on every speaker, if sound is on and one is picked for it."""
         sc = self.cfg["sound"]
         cat = sounds.category(kind, eff)
-        if not self.speakers or not sc.get("on") or not cat:
+        if not cat or not self.speakers:
+            return
+        if not sc.get("on"):
+            log("sound: off (tick Play sounds under Sounds on the setup page's More tab)")
             return
         g = self.status.get("game")
         team = g["team"] if g else next((k for k in self.wanted() if k.startswith(league.id + ":")), None)
         ref = (sc.get("team", {}).get(team) or {}).get(cat) or sc.get("sounds", {}).get(cat, sounds.CATEGORIES[cat][1])
-        self.play_sound(ref)
+        if not ref or ref == "none":
+            log(f"sound: none picked for {sounds.CATEGORIES[cat][0].lower()}")
+            return
+        if not self.play_sound(ref):
+            log(f"sound: couldn't play {ref} (the file's gone, or no speaker is working)")
 
     def play_sound(self, ref, speaker=None):
         """Play a sound ('horn', 'custom/x.mp3') on the speakers (or one). False if it can't."""
         if not ref or ref == "none" or not sounds.path_for(ref):
             return False
-        base = (self.cfg["sound"].get("url") or "").rstrip("/")
-        if not base:
-            log("sound: set this server's address on the setup page so speakers can fetch the sounds")
-            return False
-        url = f"{base}/sounds/{ref if ref.startswith('custom/') else ref + '.wav'}"
         sent = False
         for d in self.speakers:
             if speaker in (None, d.id) and (d.ok or d.type == "sonos"):   # (Sonos re-checks each time)
-                d.play(url); sent = True
+                d.play(self.sound_url(ref, d)); sent = True
         return sent
+
+    def sound_url(self, ref, speaker=None):
+        """Where a speaker fetches this sound from us."""
+        return f"{self.sound_base(speaker)}/sounds/{ref if ref.startswith('custom/') else ref + '.wav'}"
+
+    def sound_base(self, speaker=None):
+        """This server as the speakers see it: the address set on the setup page, or else this machine's
+        address on the network the speaker is on (the page may be open through Home Assistant or a name
+        the speakers can't use, so the browser's address is no guide)."""
+        base = (self.cfg["sound"].get("url") or "").rstrip("/")
+        toward = speaker.host if getattr(speaker, "type", None) == "sonos" else None   # (HA casts from the LAN)
+        return base or f"http://{local_ip(toward)}:{os.environ.get('PORT') or 8080}"
 
     def team_frames(self, until):
         self.frames("team", 0, 0, until)   # absolute time: no jump between calls
@@ -781,3 +798,15 @@ class Engine:
         self.fade_out()
         if not was_active and not game_id and not self.theme["on"]:
             self.safe(d.release)
+
+
+def local_ip(toward=None):
+    """This machine's address on the way to `toward` (a speaker), or on the default route. No packets are sent."""
+    for host in ([toward] if toward else []) + ["192.0.2.1"]:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect((str(host).split("://")[-1].split("/")[0].split(":")[0], 9))
+                return s.getsockname()[0]
+        except OSError:
+            continue
+    return "127.0.0.1"

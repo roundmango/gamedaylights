@@ -10,7 +10,9 @@ import socket
 import ssl
 import threading
 import time
+import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from ..util import log
 from .base import Driver
@@ -23,15 +25,28 @@ def api(host, path, body=None, timeout=4):
     r = urllib.request.Request(f"https://{host}:1443/api/v1/{path}", method="POST" if body is not None else "GET",
                                data=json.dumps(body).encode() if body is not None else None,
                                headers={"X-Sonos-Api-Key": KEY, "Content-Type": "application/json"})
-    with urllib.request.urlopen(r, timeout=timeout, context=CTX) as resp:
-        return json.load(resp)
+    try:
+        with urllib.request.urlopen(r, timeout=timeout, context=CTX) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as e:   # the speaker said no: pass on its reason (errorCode)
+        try:
+            why = json.load(e).get("errorCode") or e.reason
+        except ValueError:
+            why = e.reason
+        raise RuntimeError(f"the speaker refused ({e.code} {why})") from None
+    except (urllib.error.URLError, OSError) as e:
+        raise ConnectionError(f"can't reach the Sonos at {host} (is it on and on this network? "
+                              "S1 speakers can't play sounds)") from e
 
 
 def probe(host):
     d = api(host, "players/local/info")
     dev = d.get("device") or {}
-    if "AUDIO_CLIP" not in (dev.get("capabilities") or []):
-        raise ValueError("this Sonos can't play sound clips (S1 or a Sub / surround)")
+    caps = dev.get("capabilities") or []
+    if "AUDIO_CLIP" not in caps:
+        raise ValueError("this Sonos can't play sound clips (S1 or a Sub)")
+    if "PLAYBACK" not in caps:   # a surround or Sub of a home theatre: add the soundbar instead
+        raise ValueError("this Sonos is a surround or Sub; add the soundbar it belongs to")
     return {"type": "sonos", "name": f"{dev.get('name') or 'Sonos'} ({dev.get('modelDisplayName') or 'Sonos'})",
             "player": d.get("playerId")}
 
@@ -55,7 +70,14 @@ def discover(timeout=2.0):
                 continue
     finally:
         s.close()
-    return list(found.values())
+    def named(ip):   # its real name; leave out speakers that can't play clips (S1, Sub, surrounds)
+        try:
+            return dict(found[ip], name=probe(ip)["name"])
+        except Exception as e:
+            log(f"sonos {ip}: left out ({e})")
+            return None
+    with ThreadPoolExecutor(8) as ex:
+        return [d for d in ex.map(named, found) if d]
 
 
 class Sonos(Driver):
@@ -82,14 +104,19 @@ class Sonos(Driver):
         """Play the sound at url over whatever's on. Runs in the background; errors are logged."""
         threading.Thread(target=self._play, args=(url, volume), daemon=True).start()
 
+    def send(self, url, volume=None):
+        """Ask the speaker to play url now; raises with the reason if it won't."""
+        if not self.player:
+            self.player = probe(self.host)["player"]
+        api(self.host, f"players/{self.player}/audioClip",
+            {"name": "GamedayLights", "appId": "com.gamedaylights", "streamUrl": url, "clipType": "CUSTOM",
+             "priority": "HIGH", "volume": max(0, min(100, int(volume if volume is not None else self.volume)))})
+
     def _play(self, url, volume):
         try:
-            if not self.player:
-                self.player = probe(self.host)["player"]
-            api(self.host, f"players/{self.player}/audioClip",
-                {"name": "GamedayLights", "appId": "com.gamedaylights", "streamUrl": url, "clipType": "CUSTOM",
-                 "priority": "HIGH", "volume": max(0, min(100, int(volume if volume is not None else self.volume)))})
+            self.send(url, volume)
             self.ok, self.error = True, None
+            log(f"sonos {self.name}: playing {url}")
         except Exception as e:
             self.ok, self.error = False, str(e)
             log(f"sonos {self.host}: couldn't play {url.rsplit('/', 1)[-1]}: {e}")

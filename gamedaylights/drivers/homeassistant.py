@@ -139,6 +139,7 @@ class HomeAssistant(SceneDriver):
                 body.update(announce=True, extra={"volume": vol})
             try:
                 self.api.call("play_media", body, domain="media_player")
+                log(f"home assistant: playing {url} on {', '.join(ids)}")
             except Exception as e:
                 log(f"home assistant: couldn't play {url.rsplit('/', 1)[-1]} on {', '.join(ids)}: {e}")
 

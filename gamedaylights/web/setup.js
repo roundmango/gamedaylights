@@ -141,11 +141,18 @@ function nanoleafBody(d, body) {
 }
 
 function sonosBody(d, body) {
-  body.innerHTML = `<label class=note style="display:block;margin-top:8px">Sound volume <input type=range min=5 max=100 value="${d.volume ?? 40}" class=vol></label>
-    <button class="small ghost" style="margin-top:6px">Play a test sound</button>
-    <div class=note>Sounds are picked on the More tab.</div>`;
+  body.innerHTML = `<label class=check style="margin-top:8px"><input type=checkbox class=on ${cfg.sound.on ? 'checked' : ''}> Play sounds on game day</label>
+    <label class=note style="display:block;margin-top:8px">Sound volume <input type=range min=5 max=100 value="${d.volume ?? 40}" class=vol></label>
+    <button class="small ghost" style="margin-top:6px">Play a test sound</button> <span class="note res"></span>
+    <div class=note>Which sound for which moment: Sounds, on the More tab.</div>`;
+  body.querySelector('.on').onchange = async (e) => { await api('sound', {on: e.target.checked}); await loadConfig(); };
   body.querySelector('.vol').onchange = (e) => update(d.id, {volume: +e.target.value});
-  body.querySelector('button').onclick = () => act('sound/test', {ref: 'horn', speaker: d.id});
+  const res = body.querySelector('.res');
+  body.querySelector('button').onclick = async () => {
+    res.textContent = 'Playing...';
+    try { const j = await api('sound/test', {ref: 'horn', speaker: d.id}); res.textContent = j.msg || 'Played.'; }
+    catch (e) { res.textContent = e.message; }
+  };
 }
 
 function syncboxBody(d, body) {
@@ -382,9 +389,8 @@ async function renderSound() {
   if (!has) return;
   const sc = cfg.sound;
   $('soundon').checked = !!sc.on;
-  const ipHost = /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname);
-  $('soundurl').value = sc.url || (ipHost ? location.origin : '');
-  if (!sc.url && ipHost) api('sound', {url: location.origin}).then(loadConfig);
+  $('soundurl').value = sc.url || '';
+  $('soundurl').placeholder = snd.auto_url ? `Automatic: ${snd.auto_url}` : 'Automatic';
   const options = (cur, extra) => [...extra,
     ...Object.entries(snd.builtin).map(([k, l]) => [k, l]),
     ...snd.custom.map((n) => ['custom/' + n, 'Yours: ' + n]),

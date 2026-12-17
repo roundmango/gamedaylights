@@ -62,8 +62,8 @@
     <div class=note id=soundnote>Add a Sonos speaker on the Lights tab (or pick Home Assistant speakers there) to play a horn, a whistle or your team's own goal song with the lights. It plays over the TV, which dips for a moment.</div>
     <div id=soundbody class=hidden>
       <label class=check><input type=checkbox id=soundon> Play sounds</label>
-      <label class=note style="display:block;margin-top:8px">This server's address, so the speaker can fetch the sounds
-        <input type=text id=soundurl placeholder="http://192.168.1.20:8080" style="width:100%;margin-top:4px"></label>
+      <label class=note style="display:block;margin-top:8px">This server's address, for the speakers to fetch the sounds from. Leave it blank unless the test sound says otherwise.
+        <input type=text id=soundurl placeholder="Automatic" style="width:100%;margin-top:4px"></label>
       <div id=soundcats style="margin-top:8px"></div>
       <details style="margin-top:8px"><summary class=note>Your team's own sounds</summary>
         <div class=note style="margin:8px 0">Upload a clip (mp3, m4a or wav, a few seconds long), e.g. your team's goal horn or touchdown song from your own collection. Then pick it above, or just for one team below.</div>

@@ -14,6 +14,7 @@ from .drivers import PAIRERS, TYPES
 from .drivers import homeassistant as ha_drv
 from .drivers import hue as hue_drv
 from .effects import THEMES, VISUALIZERS
+from .engine import local_ip
 from .leagues import LEAGUES
 from .util import log
 
@@ -266,12 +267,15 @@ def make_handler(app):
                 if p.startswith("/sounds/"):   # for speakers to fetch
                     f = sounds.path_for(p[8:] if p.startswith("/sounds/custom/") else p[8:].removesuffix(".wav"))
                     if not f:
+                        log(f"sound: {self.client_address[0]} asked for {p}, which isn't there")
                         return self.reply({"error": "not found"}, 404)
+                    app.engine.fetched[self.client_address[0]] = time.time()
                     return self.reply(f.read_bytes(), ctype=SOUND_TYPES.get(f.suffix.lower(), "application/octet-stream"))
                 if p == "/api/sounds":
                     return self.reply({"builtin": sounds.BUILTIN, "custom": sounds.customs(),
                                        "categories": {k: {"label": l, "default": d} for k, (l, d) in sounds.CATEGORIES.items()},
-                                       "speakers": [d.status() for d in app.engine.speakers]})
+                                       "speakers": [d.status() for d in app.engine.speakers],
+                                       "auto_url": auto_sound_base(app.engine)})
                 if p == "/api/config":
                     return self.reply(dict(app.cfg.public(), presets=DELAY_PRESETS,
                                            leagues=[{"id": l.id, "name": l.name, "sport": l.sport} for l in LEAGUES.values()]))
@@ -422,10 +426,13 @@ def make_handler(app):
             elif p == "/api/sound/test":
                 if not e.speakers:
                     raise ValueError("Add a speaker first.")
-                if not cfg["sound"].get("url"):
-                    raise ValueError("Set this server's address first, so the speaker can fetch the sound.")
+                d = next((d for d in e.speakers if d.id == b.get("speaker") and d.type == "sonos"), None)
+                if d:
+                    return sonos_test(e, d, b.get("ref") or "horn")
                 if not e.play_sound(b.get("ref"), b.get("speaker")):
                     raise ValueError("That sound isn't there any more.")
+                msg = "Sent to your speakers." + ("" if cfg["sound"].get("on") else " (Sounds are off for games: tick Play sounds.)")
+                return {"msg": msg}
             elif p == "/api/sound/delete":
                 f = sounds.path_for("custom/" + sounds.safe_name(b.get("name", "")))
                 if f:
@@ -442,6 +449,36 @@ def make_handler(app):
                 raise ValueError("unknown action")
 
     return Handler
+
+
+def auto_sound_base(e):
+    """The address speakers would use if none is set (shown on the setup page as the default)."""
+    son = next((d for d in e.speakers if d.type == "sonos"), None)
+    return f"http://{local_ip(son.host if son else None)}:{os.environ.get('PORT') or 8080}"
+
+
+def sonos_test(e, d, ref):
+    """Play a sound on one Sonos and wait for it to fetch the file, so the page can say what's wrong."""
+    url = e.sound_url(ref, d)
+    t0 = time.time()
+    try:
+        d.send(url)
+    except Exception as ex:
+        d.ok, d.error = False, str(ex)
+        log(f"sonos {d.host}: test: {ex}")
+        raise ValueError(f"{d.name}: {ex}") from None
+    d.ok, d.error = True, None
+    while time.time() < t0 + 6:
+        if e.fetched.get(d.host, 0) >= t0:
+            log(f"sonos {d.name}: test sound fetched from {url}")
+            on = e.cfg["sound"].get("on")
+            return {"msg": f"Playing on {d.name}." + ("" if on else " Sounds are off for games: tick Play sounds on the More tab.")}
+        time.sleep(0.2)
+    base = e.sound_base(d)
+    log(f"sonos {d.name}: took the test sound but never fetched {url}")
+    raise ValueError(f"{d.name} didn't fetch the sound from {base}. That has to be this machine's address on your "
+                     f"network, reachable from the speaker (check a firewall). Fix it under Sounds on the More tab, "
+                     f"or leave it blank to work it out.")
 
 
 def serve(app, port, host="0.0.0.0"):
