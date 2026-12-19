@@ -46,6 +46,18 @@ $('th_shuffle').onclick = () => theme('shuffle');
 $('th_off').onclick = () => theme('off');
 
 async function theme(v) { await act('theme', {v}); load(); }
+// Brightness of the look that's on the lights now (each theme keeps its own; the Plex looks share one)
+let thbDragging = false;
+$('thb').oninput = (e) => { thbDragging = true; thbLabel(+e.target.value); };
+$('thb').onchange = async (e) => {
+  const k = S && S.theme_cur; if (!k) return;
+  await act('theme_brightness', {theme: k, v: +e.target.value / 100});
+  thbDragging = false; load();
+};
+function thbLabel(pct) {
+  const k = S && S.theme_cur, name = k === 'poster' ? 'Plex poster looks' : (S.themes[k] || 'This theme');
+  $('thblabel').textContent = `Brightness for ${name}: ${pct}%`;
+}
 $('musichue').onchange = async (e) => { await act('settings', {music_hue: e.target.value}); load(); };
 $('vzalbum').onchange = async (e) => { await act('settings', {viz_album: e.target.checked}); load(); };
 $('thhue').onchange = async (e) => { await act('settings', {theme_hue: e.target.checked}); load(); };
@@ -198,6 +210,12 @@ async function load() {
   }
   $('thhuerow').classList.toggle('hidden', !S.has_hue);
   $('thhue').checked = !!S.theme_hue;
+  const tk = S.theme_cur;
+  $('thbrow').classList.toggle('hidden', !tk);
+  if (tk && !thbDragging) {
+    const pct = Math.round(100 * ((S.theme_brightness || {})[tk] ?? 1));
+    $('thb').value = pct; thbLabel(pct);
+  }
   $('dancenote').textContent = !S.theme ? 'Pick a look above first: that\'s what dances to the music.'
     : S.dancing && !mic ? 'Dancing to music from AirPlay.'
     : S.airplay && !mic ? 'AirPlay music to "Tree" (along with your speakers) and the tree becomes a music visualizer. No AirPlay? This phone\'s microphone works too.'

@@ -177,3 +177,17 @@ class TestFade(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestThemeBrightness(unittest.TestCase):
+    def test_slider_dims_only_its_own_look(self):
+        d = Path(tempfile.mkdtemp())
+        cfg, state = Config(d / "config.json"), State(d / "state.json")
+        cfg.update(devices=[{"id": "p", "type": "preview", "leds": 30}], theme_brightness={"x_warm": 0.25, "poster": 0.5})
+        e = eng.Engine(cfg, state)
+        self.assertEqual(e.look_brightness("x_warm"), 0.25)
+        self.assertEqual(e.look_brightness("x_candy"), 1.0)      # no setting: as designed
+        self.assertEqual(e.look_brightness("intermission"), 0.5)  # the Plex looks share one
+        self.assertEqual(e.look_brightness("td"), 1.0)           # game effects are never dimmed
+        cfg.update(theme_brightness={"x_warm": 0})
+        self.assertEqual(e.look_brightness("x_warm"), 0.05)      # never fully dark

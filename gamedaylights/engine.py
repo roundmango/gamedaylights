@@ -242,6 +242,9 @@ class Engine:
                                    self.album_cols())
                     k2 = self.mic_k
                     f = [tuple(x + (y - x) * k2 for x, y in zip((tuple(o) + (0,))[:4], n)) for o, n in zip(f, v)]
+                dim = self.look_brightness(fn)
+                if dim < 1:   # this theme's brightness slider (the phone page)
+                    f = [tuple(v * dim for v in c) for c in f]
                 old = fade["from"].get(d.id) if fade else None
                 if old and len(old) == len(f):
                     f = [tuple(a + (b - a) * k for a, b in zip(o, n)) for o, n in zip(old, f)]
@@ -250,6 +253,16 @@ class Engine:
             except Exception as e:
                 log(f"{d.name}: {type(e).__name__}: {e}")
                 d.ok, d.error = False, str(e)
+
+    def look_brightness(self, fn):
+        """A between-games look's own brightness (1.0 = as designed). The Plex looks share one setting."""
+        if fn not in AMBIENT:
+            return 1.0
+        key = "poster" if fn in POSTER_LOOKS else fn
+        try:
+            return max(0.05, min(1.0, float((self.cfg.get("theme_brightness") or {}).get(key, 1.0))))
+        except (TypeError, ValueError):
+            return 1.0
 
     def frames(self, fn, length, t0, until):
         """Draw fn from t0 until `until` or a phone request. Returns False if interrupted."""

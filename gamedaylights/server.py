@@ -164,6 +164,8 @@ class App:
             "tap_label": lg.tap_label, "tap_help": lg.tap_help, "period_label": lg.period_label,
             "periods": lg.periods, "has_clock": lg.has_clock, "clock_up": lg.clock_up,
             "theme": cfg["theme"], "theme_now": e.status["theme_now"], "themes": THEMES,
+            "theme_cur": ("poster" if e.theme.get("cur") in ("poster", "intermission") else e.theme.get("cur")) if e.theme.get("on") else None,
+            "theme_brightness": cfg.get("theme_brightness") or {},
             "playing": e.status["playing"],
             "devices": [d.status() for d in e.devices],
             "has_pixels": any(d.kind == "pixels" for d in e.devices),
@@ -402,6 +404,15 @@ def make_handler(app):
                 return {"msg": e.tap()}
             elif p == "/api/saw":
                 return {"msg": e.saw_score()}
+            elif p == "/api/theme_brightness":   # {theme, v}: one look's brightness, 0.05..1 (it applies from the next frame)
+                k, v = str(b.get("theme") or ""), b.get("v")
+                if not (k in THEMES or k == "poster"):
+                    return {"msg": "Unknown theme"}
+                with cfg.lock:
+                    tb = dict(cfg.get("theme_brightness") or {})
+                    tb[k] = round(max(0.05, min(1.0, float(v))), 2)
+                    cfg.update(theme_brightness=tb)
+                return {"theme_brightness": tb}
             elif p == "/api/theme":
                 v = b.get("v")
                 cfg.update(theme=v if (v in THEMES or v == "shuffle") else None)

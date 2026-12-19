@@ -2,6 +2,15 @@
 
 Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
 
+## Unreleased
+
+- **A brightness slider for each theme** on the Game page, under the theme buttons. It sets the look that's on the lights
+  now, and each theme remembers its own (the Plex poster looks share one). Game effects always play at full brightness.
+- **Steadier delay calibration:** the delay is the middle of your last 3 taps, a tap far off your recent ones is
+  ignored (two taps in a row that agree are taken as a real change), and football taps never match timeouts or the
+  two-minute warning.
+- **I saw the score** works after either team scores.
+
 ## 0.7.1: Settings page fixes
 
 - The **Sounds** and **Plex** cards in Settings › More show their titles again.
