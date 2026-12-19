@@ -16,6 +16,7 @@ import json
 import os
 import random
 import socket
+import statistics
 import threading
 import time
 
@@ -39,6 +40,7 @@ class Engine:
         self.cfg, self.state = cfg, state
         self.requests = collections.deque()
         self.lock = threading.RLock()
+        self.tap_hist = {}   # team -> recent calibration taps (see _tap_delay)
         self.status = {"game": None, "last_score_at": None, "last_score": "", "hist": [], "taps": [],
                        "cal_msg": "", "theme_now": None, "playing": None}
         self.devices, self.pixels, self.scenes, self.shows = [], [], [], {}
@@ -362,6 +364,33 @@ class Engine:
         live = [g for g in live if g["id"] != self.state["muted"]]
         return sorted(live, key=lambda g: g["rank"])[0] if live else None
 
+    TAP_OUTLIER = 15    # s: a tap this far from your recent taps is ignored unless the next one agrees with it
+    TAP_CONFIRM = 5     # s: how close the next tap must be to confirm a real change of TV delay
+    TAP_KEEP = 3 * 3600  # s: taps older than this no longer count (a different stream or TV)
+
+    def _tap_delay(self, team, got, at, ref_delay=None):
+        """The delay to use after a tap measured `got` seconds: the median of your last 3 taps, so one late tap or
+        wrongly matched play can't throw the delay off. Returns (delay, note), or (None, "") to ignore the tap."""
+        hist = self.tap_hist.setdefault(team, {"vals": [], "odd": None})
+        hist["vals"] = [(t, v) for t, v in hist["vals"] if at - t < self.TAP_KEEP]
+        vals = [v for _, v in hist["vals"]]
+        note = ""
+        # with no recent taps, judge the tap against the delay that's set (you may have just set it by hand)
+        ref = statistics.median(vals) if vals else ref_delay
+        if ref is not None and abs(got - ref) > self.TAP_OUTLIER:
+            odd = hist["odd"]
+            if not (odd and at - odd[0] < 600 and abs(got - odd[1]) <= self.TAP_CONFIRM):
+                hist["odd"] = (at, got)
+                return None, ""
+            hist["vals"] = [odd]   # two taps in a row agree: the TV delay really changed, start over from them
+            note = " (two taps agreed, so the delay changed)"
+        hist["odd"] = None
+        hist["vals"] = (hist["vals"] + [(at, got)])[-3:]
+        vals = [v for _, v in hist["vals"]]
+        if len(vals) > 1:
+            note = note or f" (middle of your last {len(vals)} taps: {', '.join(f'{v:.0f}' for v in vals)}s)"
+        return round(statistics.median(vals)), note
+
     def match_taps(self, game):
         """Match calibration taps to the play-by-play once ESPN has posted those plays."""
         taps = self.status["taps"]
@@ -387,9 +416,16 @@ class Engine:
                 self.status["cal_msg"] = "Couldn't find that play on the feed. Try again on another one."
                 continue
             best = min(cands, key=lambda p: abs((tap - p.t) - delay))
-            new = round(tap - best.t)
-            self.status["cal_msg"] = (f"Matched your tap to {lg.period_label}{best.period} {best.clock}: "
-                                      f"{best.text[:60]}. Delay {delay:.0f}s -> {new}s.")
+            got = round(tap - best.t)
+            where = f"{lg.period_label}{best.period} {best.clock}: {best.text[:60]}"
+            new, why = self._tap_delay(team, got, tap, delay)
+            if new is None:
+                self.status["cal_msg"] = (f"Matched your tap to {where}, but that gives {got}s and your delay "
+                                          f"is about {delay:.0f}s, so it was ignored (a late tap or the wrong play). "
+                                          f"If your TV delay really changed, tap one more snap to confirm.")
+                log("tap calibration:", self.status["cal_msg"])
+                continue
+            self.status["cal_msg"] = f"Matched your tap to {where}. Delay {delay:.0f}s -> {new}s{why}."
             self.cfg.set_delay(team, new)
             with self.state.lock:
                 self.state["snap_cal_at"][team] = time.time()
@@ -410,7 +446,9 @@ class Engine:
         g = self.status["game"]
         at = self.status["last_score_at"]
         if not (g and at and time.time() - at < 300):
-            return "No score on the live feed in the last 5 minutes. Tap this right after a score."
+            msg = "No score on the live feed in the last 5 minutes. Tap this right after a score."
+            log("saw button:", msg)
+            return msg
         lid, team = g["league"], g["team"]
         seen = time.time() - at   # the TV showed it this long after the scoreboard did
         delay = self.cfg.delay(team)
@@ -576,9 +614,12 @@ class Engine:
                         log(f"{league.start_kind}, showing it in {when - now:.0f}s")
                         queue.append((when, league.start_kind)); queue.sort()
                     last_state = g["state"]
-                    if g["us"] > prev_g["us"]:
-                        self.status["last_score_at"] = now
-                        self.status["last_score"] = f"+{g['us'] - prev_g['us']} ({g['us']}-{g['them']})"
+                    # either team's score works for "I saw the score": the TV delay is the same whoever scored
+                    for side, abbr in (("us", g.get("abbr")), ("them", g.get("opp_abbr"))):
+                        if g[side] > prev_g[side]:
+                            self.status["last_score_at"] = now
+                            self.status["last_score"] = (f"{abbr + ' ' if abbr else ''}+{g[side] - prev_g[side]} "
+                                                         f"({g['us']}-{g['them']})")
                     for side, k, d in league.detect(prev_g, g, memo):
                         if mode == "wins":   # this team only gets a win celebration
                             continue

@@ -42,7 +42,9 @@ class NFL(League):
         return "td" if delta >= 6 else "fg" if delta == 3 else "two" if delta == 2 else "pat"
 
     def is_tap_play(self, p):
-        return "Timeout" not in p.text and not p.text.startswith("END ")
+        # only real snaps and kicks: not timeouts, the two-minute warning or end-of-quarter lines
+        t = p.text.lower()
+        return not any(w in t for w in ("timeout", "two-minute warning", "two minute warning")) and not t.startswith("end ")
 
 
 class NCAAF(NFL):
